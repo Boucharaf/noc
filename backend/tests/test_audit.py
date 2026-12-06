@@ -102,7 +102,7 @@ def test_refused_login_is_audited_with_the_attempted_username_only(monkeypatch):
 
     monkeypatch.setattr(auth_routes.auth_service, "authenticate_with_password", refuse)
     monkeypatch.setattr(auth_routes, "_ensure_not_locked", lambda _scopes: None)
-    monkeypatch.setattr(auth_routes, "_record_failure", lambda _scopes: None)
+    monkeypatch.setattr(auth_routes, "_record_failure", lambda *_a, **_k: None)
     monkeypatch.setattr(
         audit_service, "record", lambda _db, action, **kwargs: recorded.append((action, kwargs))
     )
@@ -115,3 +115,17 @@ def test_refused_login_is_audited_with_the_attempted_username_only(monkeypatch):
     assert action == "auth.login_failed"
     assert kwargs["target"] == "intrus"
     assert "devine-moi-123" not in repr(kwargs)
+
+
+def test_only_the_chef_noc_reads_the_audit_log():
+    """Journal d'actions : Chef NOC seul, miroir de PERMISSIONS.VIEW_AUDIT."""
+    import re
+    from pathlib import Path
+
+    from app.routes import audit as audit_routes
+
+    assert audit_routes._VIEW_AUDIT == ("chef_noc",)
+    permissions = Path(__file__).resolve().parents[2] / "frontend/src/lib/permissions.js"
+    if permissions.exists():  # absent de l'image backend seule
+        line = re.search(r"VIEW_AUDIT:\s*\[([^\]]*)\]", permissions.read_text(encoding="utf-8"))
+        assert line and line.group(1).strip() == "ROLES.CHEF_NOC"

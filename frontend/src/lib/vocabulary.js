@@ -1,3 +1,4 @@
+import { MISSING } from "./format";
 /**
  * Vocabulaire métier partagé : sévérités, statuts, états d'équipement,
  * métriques, outils sources.
@@ -18,14 +19,14 @@
 export const SEVERITIES = ["critical", "high", "medium", "low", "info", "unknown"];
 
 export const SEVERITY = {
-  critical: { label: "Critique", plural: "Critiques", short: "CRIT", color: "var(--sev-critical)", rank: 0 },
+  critical: { label: "Critique", plural: "Critiques", short: "Critique", color: "var(--sev-critical)", rank: 0 },
   // Accord au féminin (« une gravité, une alerte ») — INC-17 : une seule
   // échelle, écrite pareil partout.
-  high: { label: "Majeure", plural: "Majeures", short: "MAJ", color: "var(--sev-high)", rank: 1 },
-  medium: { label: "Moyenne", plural: "Moyennes", short: "MOY", color: "var(--sev-medium)", rank: 2 },
-  low: { label: "Mineure", plural: "Mineures", short: "MIN", color: "var(--sev-low)", rank: 3 },
-  info: { label: "Information", short: "INFO", color: "var(--sev-info)", rank: 4 },
-  unknown: { label: "Inconnu", short: "?", color: "var(--sev-unknown)", rank: 5 },
+  high: { label: "Majeure", plural: "Majeures", short: "Majeure", color: "var(--sev-high)", rank: 1 },
+  medium: { label: "Moyenne", plural: "Moyennes", short: "Moyenne", color: "var(--sev-medium)", rank: 2 },
+  low: { label: "Mineure", plural: "Mineures", short: "Mineure", color: "var(--sev-low)", rank: 3 },
+  info: { label: "Information", short: "Information", color: "var(--sev-info)", rank: 4 },
+  unknown: { label: "Inconnue", short: "Inconnue", color: "var(--sev-unknown)", rank: 5 },
 };
 
 export const severityMeta = (value) => SEVERITY[value] ?? SEVERITY.unknown;
@@ -42,7 +43,7 @@ export const STATUS = {
   closed: { label: "Clos", color: "var(--ink-3)" },
 };
 
-export const statusMeta = (value) => STATUS[value] ?? { label: value ?? "—", color: "var(--ink-3)" };
+export const statusMeta = (value) => STATUS[value] ?? { label: value ?? MISSING.notProvided, color: "var(--ink-3)" };
 
 /* ------------------------------------------------------------------ */
 /* État d'un équipement — miroir de integrations/models.py::NODE_STATES */
@@ -57,12 +58,12 @@ export const NODE_STATE = {
   down: {
     label: "Hors service",
     color: "var(--state-down)",
-    hint: "L'outil de supervision constate l'équipement injoignable.",
+    hint: "Panne confirmée par un outil de supervision, sur une mesure récente.",
   },
   degraded: {
     label: "Perturbé",
     color: "var(--state-degraded)",
-    hint: "Répond, mais avec des anomalies : pertes de paquets, service en défaut.",
+    hint: "Répond, mais avec une anomalie : pertes de paquets, service en défaut, alerte moyenne ou plus.",
   },
   // Fusionné dans « Inconnu » : un équipement dont l'outil ne remonte plus
   // rien n'est ni en marche ni en panne connue.
@@ -76,11 +77,11 @@ export const NODE_STATE = {
     color: "var(--state-maintenance)",
     hint: "Couvert par une fenêtre de maintenance planifiée : exclu du calcul de disponibilité.",
   },
-  up: { label: "Normal", color: "var(--state-up)", hint: "En service." },
+  up: { label: "Normal", color: "var(--state-up)", hint: "Mesure récente et indicateurs dans les seuils (aucune alerte moyenne ou plus)." },
   unknown: {
     label: "Inconnu",
     color: "var(--state-unknown)",
-    hint: "État non mesuré : rien ne remonte sur cet équipement, ou il n'est connu que de l'inventaire.",
+    hint: "Non observé : aucune mesure récente ne confirme son état, ou il n'est connu que de l'inventaire.",
   },
   inactive: {
     label: "Désactivé",
@@ -90,7 +91,7 @@ export const NODE_STATE = {
 };
 
 export const nodeStateMeta = (value) =>
-  NODE_STATE[value] ?? { label: value ?? "—", color: "var(--ink-3)", hint: "" };
+  NODE_STATE[value] ?? { label: value ?? MISSING.noData, color: "var(--ink-3)", hint: "" };
 
 /* ------------------------------------------------------------------ */
 /* Métriques — miroir de etl/transform/normalize_metrics.py            */
@@ -140,7 +141,7 @@ export const METRICS = {
     color: "var(--state-maintenance)",
   },
   bandwidth_in_mbps: {
-    label: "Débit up",
+    label: "Débit entrant",
     unit: "Mb/s",
     digits: 1,
     higherIsBetter: null, // ni bon ni mauvais : c'est une charge, pas un score
@@ -148,12 +149,31 @@ export const METRICS = {
     color: "var(--accent)",
   },
   bandwidth_out_mbps: {
-    label: "Débit down",
+    label: "Débit sortant",
     unit: "Mb/s",
     digits: 1,
     higherIsBetter: null,
     target: null,
     color: "var(--sev-low)",
+  },
+  // Mesures CALCULÉES par le NOC (backend : metrics_service._fetch_metric).
+  jitter_ms: {
+    label: "Gigue",
+    unit: "ms",
+    digits: 1,
+    higherIsBetter: false,
+    target: null,
+    color: "var(--sev-low)",
+    derived: "écart entre deux mesures de latence successives (RFC 3550)",
+  },
+  bandwidth_util_pct: {
+    label: "Utilisation bande passante",
+    unit: "%",
+    digits: 1,
+    higherIsBetter: false,
+    target: null,
+    color: "var(--accent)",
+    derived: "débit le plus chargé des deux sens ÷ capacité installée (NetXMS)",
   },
   disk_pct: {
     label: "Disque", unit: "%", digits: 0, higherIsBetter: false, target: 90, color: "var(--sev-high)",
@@ -183,6 +203,58 @@ export const METRICS = {
 
 export const METRIC_TYPES = Object.keys(METRICS);
 
+/** Onglets de l'écran Performance : les mesures de référence d'abord. */
+export const PERFORMANCE_METRICS = [
+  "availability_pct", "latency_ms", "packet_loss_pct", "jitter_ms",
+  "bandwidth_in_mbps", "bandwidth_out_mbps", "bandwidth_util_pct", "if_errors",
+  "cpu_pct", "ram_pct", "disk_pct",
+  ...METRIC_TYPES.filter((type) => ![
+    "availability_pct", "latency_ms", "packet_loss_pct", "jitter_ms", "bandwidth_in_mbps",
+    "bandwidth_out_mbps", "bandwidth_util_pct", "if_errors", "cpu_pct", "ram_pct", "disk_pct",
+  ].includes(type)),
+];
+
+/**
+ * Seuils de PERFORMANCE [orange, rouge] par classe de liaison (KPI-19 à 24) :
+ * vert sous l'orange, rouge au-delà du rouge. Valeurs par défaut ; le backend
+ * publie celles qui sont configurées (config.METRIC_BANDS, variables
+ * THRESHOLD_*) via /overview. Une latence de 600 ms est normale en VSAT.
+ */
+export const METRIC_BANDS = {
+  latency_ms: { default: [50, 150], radio: [80, 200], vsat: [700, 1000] },
+  packet_loss_pct: { default: [0.5, 2], radio: [1, 3], vsat: [1, 3] },
+  jitter_ms: { default: [30, 30], radio: [30, 30], vsat: [50, 50] },
+  bandwidth_util_pct: { default: [70, 85], radio: [70, 85], vsat: [70, 85] },
+  cpu_pct: { default: [80, 90], radio: [80, 90], vsat: [80, 90] },
+  ram_pct: { default: [80, 90], radio: [80, 90], vsat: [80, 90] },
+  disk_pct: { default: [80, 90], radio: [80, 90], vsat: [80, 90] },
+};
+
+export const LINK_CLASS_LABEL = { default: "fibre / LAN", radio: "faisceau hertzien", vsat: "VSAT" };
+
+/** Classe de liaison d'un équipement d'après son rôle — miroir de config.link_class. */
+export const linkClassOf = (role) =>
+  ({ "Faisceau hertzien": "radio", "Terminal VSAT": "vsat" })[role] ?? "default";
+
+function bandsOf(metricType, linkClass = "default") {
+  const bands = METRIC_BANDS[metricType];
+  return bands ? bands[linkClass] ?? bands.default : null;
+}
+
+/** Libellé d'un seuil : « vert < 50 · rouge > 150 ms », ou « objectif < 30 ms ». */
+export function thresholdText(metricType, linkClass = "default") {
+  const band = bandsOf(metricType, linkClass);
+  if (!band) return null;
+  const unit = metricMeta(metricType).unit === "%" ? " %" : ` ${metricMeta(metricType).unit}`;
+  const [orange, red] = band.map((value) => String(value).replace(".", ","));
+  return band[0] === band[1] ? `objectif < ${orange}${unit}` : `vert < ${orange} · rouge > ${red}${unit}`;
+}
+
+/** Borne de dégradation (orange) d'une mesure, pour la ligne de seuil d'un graphique. */
+export function thresholdLine(metricType, linkClass = "default") {
+  return bandsOf(metricType, linkClass)?.[0] ?? metricMeta(metricType).target ?? null;
+}
+
 export const metricMeta = (type) =>
   METRICS[type] ?? { label: type, unit: "", digits: 2, higherIsBetter: null, target: null };
 
@@ -191,10 +263,17 @@ export const metricMeta = (type) =>
  * Renvoie `null` quand la métrique n'a pas de seuil (trafic) : l'appelant
  * doit alors garder l'encre neutre plutôt que d'inventer un verdict.
  */
-export function thresholdColor(metricType, value) {
+export function thresholdColor(metricType, value, linkClass = "default") {
   const meta = metricMeta(metricType);
-  if (value === null || value === undefined || meta.target === null) return null;
+  if (value === null || value === undefined) return null;
   const v = Number(value);
+  const band = bandsOf(metricType, linkClass);
+  if (band) {
+    if (v < band[0]) return "var(--state-up)";
+    if (v <= band[1] && band[0] !== band[1]) return "var(--sev-medium)";
+    return "var(--sev-critical)";
+  }
+  if (meta.target === null) return null;
   if (meta.higherIsBetter) {
     if (v >= meta.target) return "var(--state-up)";
     if (v >= meta.target - 2) return "var(--sev-medium)";
@@ -213,9 +292,16 @@ export function thresholdColor(metricType, value) {
  */
 export const THRESHOLDS = { core: [99.9, 99], access: [99, 97], fleet: [98, 90] };
 
-export function applyThresholds(values) {
+export function applyThresholds(values, metricBands) {
   for (const key of Object.keys(THRESHOLDS)) {
     if (Array.isArray(values?.[key]) && values[key].length === 2) THRESHOLDS[key] = values[key];
+  }
+  for (const [metric, classes] of Object.entries(metricBands ?? {})) {
+    for (const [linkClass, band] of Object.entries(classes ?? {})) {
+      if (Array.isArray(band) && band.length === 2) {
+        METRIC_BANDS[metric] = { ...(METRIC_BANDS[metric] ?? {}), [linkClass]: band };
+      }
+    }
   }
 }
 
@@ -259,6 +345,47 @@ export function fleetLegend() {
     ["var(--sev-medium)", `${shown(orange)}–${shown(green)} %`],
     ["var(--sev-critical)", `< ${shown(orange)} % ou ≥ 1 panne / critique`],
   ];
+}
+
+/**
+ * État d'une ZONE (région, province, site) — règle UNIQUE de la carte et de
+ * la fiche site (INC-18) : le PIRE état de ses équipements prime sur la
+ * moyenne. Verdict du backend (formulas.zone_state) :
+ *   critical      au moins un équipement hors service ou une alerte critique
+ *                 confirmée → rouge, quelle que soit la disponibilité ;
+ *   unsupervised  aucun équipement supervisé → gris, jamais vert ;
+ *   rated         couleur des seuils du parc en service (KPI-02).
+ * Les tickets iTop n'entrent PAS dans la couleur : leur absence ne prouve pas
+ * qu'un site fonctionne.
+ */
+export function zoneMeta(row) {
+  if (!row) return { color: "var(--state-unknown)", label: "Inconnu" };
+  if (row.zone_state === "critical") {
+    return {
+      color: "var(--sev-critical)",
+      label: row.down ? "Panne en cours" : "Alerte critique en cours",
+    };
+  }
+  if (row.zone_state === "unsupervised" || row.availability_pct == null) {
+    return { color: "var(--state-unknown)", label: "Non supervisé" };
+  }
+  const [green, orange] = THRESHOLDS.fleet;
+  const value = row.availability_pct;
+  if (value >= green) return { color: "var(--state-up)", label: "Nominal" };
+  if (value >= orange) return { color: "var(--sev-medium)", label: "Dégradé" };
+  return { color: "var(--sev-critical)", label: "Critique" };
+}
+
+/** Légende de zoneMeta : [couleur, libellé], dans l'ordre de gravité. */
+export function zoneLegend() {
+  return [...fleetLegend(), ["var(--state-unknown)", "non supervisé"]];
+}
+
+/** Légende des états d'équipement (carte au niveau du site). */
+export function nodeStateLegend() {
+  return ["up", "degraded", "down", "maintenance", "unknown"]
+    .filter((state) => NODE_STATE[state])
+    .map((state) => [NODE_STATE[state].color, NODE_STATE[state].label]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -312,21 +439,24 @@ export const TOOL_LABEL = {
   nsp: "Nokia NSP",
 };
 
-export const toolLabel = (tool) => TOOL_LABEL[tool] ?? tool ?? "—";
+export const toolLabel = (tool) => TOOL_LABEL[tool] ?? tool ?? MISSING.notProvided;
 
 /* ------------------------------------------------------------------ */
 /* État d'un collecteur ETL (services/interop_service.py)              */
 /* ------------------------------------------------------------------ */
 export const TOOL_STATE = {
-  ok: { label: "Actif", color: "var(--state-up)" },
+  ok: { label: "Opérationnelle", color: "var(--state-up)" },
+  partial: { label: "Lecture partielle", color: "var(--sev-medium)" },
+  no_data: { label: "Aucune donnée", color: "var(--sev-medium)" },
   stale: { label: "En retard", color: "var(--sev-medium)" },
-  error: { label: "En erreur", color: "var(--sev-critical)" },
+  stopped: { label: "Source arrêtée", color: "var(--sev-high)" },
+  error: { label: "Indisponible", color: "var(--sev-critical)" },
   not_configured: { label: "Non configuré", color: "var(--ink-3)" },
   unknown: { label: "Jamais collecté", color: "var(--state-silent)" },
 };
 
 export const toolStateMeta = (state) =>
-  TOOL_STATE[state] ?? { label: state ?? "—", color: "var(--ink-3)" };
+  TOOL_STATE[state] ?? { label: state ?? MISSING.noData, color: "var(--ink-3)" };
 
 /* ------------------------------------------------------------------ */
 /* Statuts d'intervention terrain                                       */
@@ -340,7 +470,7 @@ export const FIELD_STATUS = {
 };
 
 export const fieldStatusMeta = (status) =>
-  FIELD_STATUS[status] ?? { label: status ?? "—", color: "var(--ink-3)" };
+  FIELD_STATUS[status] ?? { label: status ?? MISSING.notProvided, color: "var(--ink-3)" };
 
 /* ------------------------------------------------------------------ */
 /* Actions de la chronologie d'un incident                              */

@@ -202,8 +202,10 @@ def test_itop_ci_falls_back_to_minimal_fields_on_unknown_attribute():
         )
     )
 
+    # Repli d'abord sur les attributs d'un PhysicalDevice : la localisation
+    # est gardée, seule l'adresse d'administration est abandonnée.
     assert len(calls) == 2
-    assert calls[-1] == "id,name,status,org_id_friendlyname"
+    assert calls[-1] == "id,name,status,org_id_friendlyname,location_id_friendlyname"
     assert result["objects"]["NetworkDevice::1"]["fields"]["name"] == "RTR-01"
 
 

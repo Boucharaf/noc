@@ -66,6 +66,8 @@ from app.models import (
     NocAssetEvent,
     NocAssetSource,
 )
+from app.services import live_service
+from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -131,11 +133,11 @@ def summarise(periods: list, lo: datetime, hi: datetime, now: datetime,
                     "end": clipped[1].isoformat(),
                 })
     observed = sum(seconds.values())
-    responding = seconds["up"] + seconds["degraded"]
+    responding = formulas.responding(seconds["up"], seconds["degraded"])
     measured = responding + seconds["down"]
     window = (hi - lo).total_seconds()
     result = {
-        "availability_pct": round(100.0 * responding / measured, 3) if measured > 0 else None,
+        "availability_pct": formulas.availability_pct(responding, measured),
         "observed_pct": round(100.0 * observed / window, 1) if window else None,
         "minutes": {state: round(value / 60, 1) for state, value in seconds.items() if value},
         "unobserved_minutes": round(max(0.0, window - observed) / 60, 1),
@@ -241,7 +243,7 @@ def _source_windows(db: Session, active: dict, lo: datetime, hi: datetime,
         if province:
             query = query.filter(HistSourceObject.province == province)
         if site:
-            query = query.filter(HistSourceObject.site == site)
+            query = query.filter(HistSourceObject.site.in_(live_service.site_names(site)))
         objects = query.all()
     except SQLAlchemyError as exc:
         # Table absente (schéma non rejoué) : pas d'historique de la source,
@@ -499,6 +501,50 @@ def alert_response(db: Session, days: int = 30,
     }
 
 
+def ack_rate(db: Session, lo: datetime, hi: datetime, node_ids: set[str] | None = None,
+             within_minutes: int = 15) -> dict:
+    """KPI-11 : alertes critiques ouvertes sur [lo, hi) et acquittées en moins
+    de `within_minutes`. Un acquittement sans date n'est compté ni pour ni
+    contre : il est publié à part (`undated`)."""
+    try:
+        rows = db.query(
+            HistAlert.node_id, HistAlert.opened_at, HistAlert.acknowledged_at,
+            HistAlert.acknowledged,
+        ).filter(
+            HistAlert.kind == "technical", HistAlert.severity == "critical",
+            HistAlert.opened_at >= lo, HistAlert.opened_at < hi,
+        ).all()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HistoryUnavailable(str(exc)) from exc
+    rows = [r for r in rows if node_ids is None or r.node_id in node_ids]
+    undated = sum(1 for r in rows if r.acknowledged and r.acknowledged_at is None)
+    dated = [r for r in rows if not (r.acknowledged and r.acknowledged_at is None)]
+    quick = sum(
+        1 for r in dated if r.acknowledged_at is not None
+        and (_aware(r.acknowledged_at) - _aware(r.opened_at)).total_seconds() <= within_minutes * 60
+    )
+    return {"critical": len(dated), "acknowledged": quick, "undated": undated,
+            "rate_pct": formulas.ratio_pct(quick, len(dated), 1)}
+
+
+def alerts_opened(db: Session, lo: datetime, hi: datetime, node_ids: set[str] | None = None,
+                  exclude: set[str] | None = None) -> dict:
+    """Alertes techniques ouvertes sur [lo, hi) (KPI-12, KPI-13)."""
+    try:
+        rows = db.query(HistAlert.node_id).filter(
+            HistAlert.kind == "technical", HistAlert.opened_at >= lo, HistAlert.opened_at < hi,
+        ).all()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HistoryUnavailable(str(exc)) from exc
+    exclude = exclude or set()
+    return {"count": sum(
+        1 for r in rows
+        if (node_ids is None or r.node_id in node_ids) and r.node_id not in exclude
+    )}
+
+
 def tools_health(db: Session, days: int = 30, start: datetime | None = None,
                  end: datetime | None = None) -> dict:
     """Disponibilité de chaque outil et ses interruptions sur la période.
@@ -546,21 +592,11 @@ def tools_health(db: Session, days: int = 30, start: datetime | None = None,
     return {"available": True, "days": days, "tools": result}
 
 
-def ranking(db: Session, kind: str = "node", days: int = 30, limit: int = 20,
-            region: str | None = None, province: str | None = None,
-            site: str | None = None, core_ids: set[str] | None = None,
-            node_ids: set[str] | None = None,
-            start: datetime | None = None, end: datetime | None = None) -> dict:
-    """Équipements (ou liens) les moins disponibles sur la période.
-
-    `core_ids` : équipements de cœur, dont les seuils sont plus stricts
-    (KPI-01). `node_ids` : restreint à ces équipements.
-
-    Le périmètre porte sur la localité ENREGISTRÉE avec chaque période : un
-    équipement déplacé reste compté là où il était. `start`/`end` : bornes
-    explicites (un mois passé), à la place des `days` derniers jours."""
-    lo, hi, now = _window(days)
-    lo, hi = start or lo, min(end, now) if end else hi
+def _subjects(db: Session, kind: str, lo: datetime, hi: datetime, now: datetime,
+              region=None, province=None, site=None, node_ids=None) -> tuple[dict, dict | None]:
+    """Périodes d'état par sujet, corrigées par leur source maître :
+    {sujet: (périodes, source, rapprochement)}. Base commune du classement, de
+    la tendance journalière et des sites : une seule méthode."""
     try:
         query = _overlapping(
             db.query(HistState).filter(HistState.subject_kind == kind),
@@ -571,7 +607,7 @@ def ranking(db: Session, kind: str = "node", days: int = 30, limit: int = 20,
         if province:
             query = query.filter(HistState.province == province)
         if site:
-            query = query.filter(HistState.site == site)
+            query = query.filter(HistState.site.in_(live_service.site_names(site)))
         periods = query.all()
     except SQLAlchemyError as exc:
         db.rollback()
@@ -591,18 +627,89 @@ def ranking(db: Session, kind: str = "node", days: int = 30, limit: int = 20,
         if node_ids is None or node_id in node_ids:
             grouped.setdefault(node_id, [])
     downtimes = _source_downtimes(db, grouped, lo, hi, active) if active else None
-    rows = []
-    unsupervised = 0
-    sources: dict[str, int] = defaultdict(int)
-    gaps: dict[str, float] = defaultdict(float)
+    result = {}
     for subject_id, items in grouped.items():
-        source = OBSERVATION
+        source, report = OBSERVATION, None
         if downtimes is not None:
             items, source, report, _master = corrected(
                 items, subject_id, downtimes, now, active, windows, lo
             )
-            for key, value in (report or {}).items():
-                gaps[key] += value
+        result[subject_id] = (items, source, report)
+    return result, downtimes
+
+
+def daily(db: Session, lo: datetime, hi: datetime, region=None, province=None, site=None,
+          node_ids: set[str] | None = None) -> dict[str, dict]:
+    """Disponibilité jour par jour sur [lo, hi), même méthode que `ranking`."""
+    now = _now()
+    hi = min(hi, now)
+    subjects, _downtimes = _subjects(
+        db, "node", lo, hi, now, region, province, site, node_ids
+    )
+    days: dict[str, list[float]] = {}
+    for items, _source, _report in subjects.values():
+        spans = [
+            (_aware(row.started_at), _end(row, now), row.state) for row in items
+            if row.state in formulas.SUPERVISED_STATES
+        ]
+        for start, end, state in spans:
+            clipped = _clip(start, end, lo, hi)
+            if clipped is None:
+                continue
+            cursor, stop = clipped
+            while cursor < stop:
+                midnight = datetime.combine(
+                    cursor.date() + timedelta(days=1), datetime.min.time(), timezone.utc
+                )
+                part = min(midnight, stop)
+                bucket = days.setdefault(cursor.date().isoformat(), [0.0, 0.0])
+                seconds = (part - cursor).total_seconds()
+                bucket[1] += seconds
+                if state != "down":
+                    bucket[0] += seconds
+                cursor = part
+    return {
+        day: {"availability_pct": formulas.availability_pct(up, measured, 2)}
+        for day, (up, measured) in days.items()
+    }
+
+
+def by_site(db: Session, lo: datetime, hi: datetime) -> dict[str, float | None]:
+    """Disponibilité par site sur [lo, hi), même méthode que `ranking`."""
+    totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+    for row in ranking(db, "node", 1, 10**9, start=lo, end=hi)["rows"]:
+        if row["site"]:
+            totals[row["site"]][0] += row["up_seconds"]
+            totals[row["site"]][1] += row["supervised_seconds"]
+    return {
+        site: formulas.availability_pct(up, measured, 2)
+        for site, (up, measured) in totals.items()
+    }
+
+
+def ranking(db: Session, kind: str = "node", days: int = 30, limit: int = 20,
+            region: str | None = None, province: str | None = None,
+            site: str | None = None, core_ids: set[str] | None = None,
+            node_ids: set[str] | None = None,
+            start: datetime | None = None, end: datetime | None = None) -> dict:
+    """Équipements (ou liens) les moins disponibles sur la période.
+
+    `core_ids` : équipements de cœur, dont les seuils sont plus stricts
+    (KPI-01). `node_ids` : restreint à ces équipements.
+
+    Le périmètre porte sur la localité ENREGISTRÉE avec chaque période : un
+    équipement déplacé reste compté là où il était. `start`/`end` : bornes
+    explicites (un mois passé), à la place des `days` derniers jours."""
+    lo, hi, now = _window(days)
+    lo, hi = start or lo, min(end, now) if end else hi
+    subjects, downtimes = _subjects(db, kind, lo, hi, now, region, province, site, node_ids)
+    rows = []
+    unsupervised = 0
+    sources: dict[str, int] = defaultdict(int)
+    gaps: dict[str, float] = defaultdict(float)
+    for subject_id, (items, source, report) in subjects.items():
+        for key, value in (report or {}).items():
+            gaps[key] += value
         summary = summarise(items, lo, hi, now)
         if summary["availability_pct"] is None:
             unsupervised += 1
@@ -640,7 +747,7 @@ def ranking(db: Session, kind: str = "node", days: int = 30, limit: int = 20,
         "kind": kind,
         "days": days,
         "subjects": len(rows),
-        "average_pct": round(100.0 * up_s / supervised_s, 3) if supervised_s else None,
+        "average_pct": formulas.availability_pct(up_s, supervised_s),
         # Cœur et accès séparément : leurs seuils diffèrent (KPI-01).
         "classes": None if core_ids is None else {
             name: _class_summary([r for r in rows if r["class"] == name])
@@ -656,6 +763,8 @@ def ranking(db: Session, kind: str = "node", days: int = 30, limit: int = 20,
             "subjects": len(rows),
             "unsupervised": unsupervised,
             "days": days,
+            "start": lo.isoformat(),
+            "end": hi.isoformat(),
             # Sur quoi reposent les chiffres : journal de pannes de l'outil
             # (à la seconde) ou observations du NOC (au cycle près).
             "sources": dict(sources),
@@ -677,9 +786,8 @@ def _class_summary(rows: list[dict]) -> dict:
     supervised = sum(r["supervised_seconds"] for r in rows)
     return {
         "subjects": len(rows),
-        "average_pct": (
-            round(100.0 * sum(r["up_seconds"] for r in rows) / supervised, 3)
-            if supervised else None
+        "average_pct":  formulas.availability_pct(
+            sum(r["up_seconds"] for r in rows), supervised
         ),
     }
 
@@ -782,7 +890,7 @@ def flapping(db: Session, hours: int = 1, threshold: int = FLAPPING_CHANGES,
         if province:
             query = query.filter(HistState.province == province)
         if site:
-            query = query.filter(HistState.site == site)
+            query = query.filter(HistState.site.in_(live_service.site_names(site)))
         periods = query.all()
     except SQLAlchemyError as exc:
         db.rollback()

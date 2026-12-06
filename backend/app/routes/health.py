@@ -151,7 +151,13 @@ async def health(
     # peuvent citer une adresse interne, restent sur l'écran Collecte ETL.
     try:
         meta = await live_service.get_meta()
-        failed = sorted(meta.get("tools_failed") or [])
+        # Une source arrêtée répond mais ne livre plus rien : même verdict que
+        # l'en-tête et l'écran Collecte ETL.
+        stopped = {
+            tool for tool, streams in (meta.get("source_data") or {}).items()
+            if ((streams or {}).get("nodes") or {}).get("data_until")
+        }
+        failed = sorted(set(meta.get("tools_failed") or []) | stopped)
         checks["sources"] = {
             "status": "degraded" if failed else "ok",
             "ok": len(meta.get("tools_ok") or []),

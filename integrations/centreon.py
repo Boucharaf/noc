@@ -23,9 +23,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 
 from .base import SourceClient, ToolUnavailable
+from .formulas import confirmed_state
 from .models import Alert, MetricPoint, Node, ToolHealth
 from .normalize import (
     combine_series,
@@ -229,6 +231,7 @@ class CentreonClient(SourceClient):
                 raise ToolUnavailable(self.name, "hôte Centreon sans identifiant")
             status = (row.get("status") or {}).get("code")
             in_maintenance = bool(row.get("in_downtime"))
+            measured_at = _last_check(row.get("last_check"))
             name = row.get("name") or "(sans nom)"
             locality = locality_from_groups(
                 g.get("name", "") for g in (row.get("groups") or [])
@@ -243,7 +246,10 @@ class CentreonClient(SourceClient):
                     # `fqdn` porte l'adresse de l'hôte. `information` est la
                     # sortie de la sonde (« OK - rta 0,4 ms ») : jamais une IP.
                     ip=row.get("fqdn") or None,
-                    state=_host_state(status, in_maintenance, "host"),
+                    state=confirmed_state(
+                        _host_state(status, in_maintenance, "host"), measured_at
+                    ),
+                    measured_at=measured_at,
                     enabled=row.get("is_monitoring_enabled") is not False,
                     groups=tuple(
                         g.get("name", "") for g in (row.get("groups") or []) if g.get("name")
@@ -448,6 +454,24 @@ class CentreonClient(SourceClient):
         # une sonde de trafic par interface) : combinées par intervalle de la
         # résolution RRD, elles ne s'entrelacent plus dans une même courbe.
         return combine_series(series, metric_type, step_s)
+
+
+_DURATION = re.compile(r"(\d+)\s*([wdhms])", re.IGNORECASE)
+_UNIT_S = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
+
+
+def _last_check(raw) -> datetime | None:
+    """Dernier contrôle : date ISO, ou durée (« 1h 4m 12s ») selon la version."""
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if not re.fullmatch(r"(\d+\s*(?:mo|[wdhmsy])\s*)+", text, re.IGNORECASE):
+        return iso_to_dt(text)
+    # Mois et années : seule compte la certitude que la mesure est ancienne.
+    if re.search(r"\d\s*(mo|y)", text, re.IGNORECASE):
+        return datetime.now(timezone.utc) - timedelta(days=30)
+    seconds = sum(int(n) * _UNIT_S[u.lower()] for n, u in _DURATION.findall(text))
+    return datetime.now(timezone.utc) - timedelta(seconds=seconds)
 
 
 def _host_state(status_code, in_maintenance: bool, resource_type: str = "host") -> str:

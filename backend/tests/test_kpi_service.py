@@ -20,6 +20,28 @@ class _Session:
         return _Result(next(self.rows))
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_journal(monkeypatch):
+    """Agrégats journaliers seuls : ces tests portent sur leur lecture."""
+    monkeypatch.setattr(kpi_service, "_journal", lambda read: None)
+
+
+def test_monthly_availability_comes_from_the_journal_when_it_exists(monkeypatch):
+    basis = {"subjects": 3, "unsupervised": 1}
+    monkeypatch.setattr(kpi_service, "_journal", lambda read: read(type("S", (), {
+        "ranking": staticmethod(lambda *a, **k: {"average_pct": 97.5, "basis": basis})})))
+    db = _Session([(99.5, 4.0, 1.0, 2.0, 600, 20), (98.0, 5.0, 2.0, 3.0, 600, 30)])
+    result = monthly_summary(db, 2026, 10, "@region:Centre")
+    assert result["current"]["availability_pct"] == 97.5
+    assert result["current"]["availability_source"] == "journal"
+    assert result["current"]["basis"] == basis
+    assert kpi_service._place("@region:Centre") == {"region": "Centre"}
+    assert kpi_service._place("Pâ") == {"site": "Pâ"} and kpi_service._place(None) == {}
+
+
 def test_monthly_delta_is_unavailable_when_previous_period_is_sparse():
     db = _Session(
         [

@@ -5,7 +5,9 @@ import ipaddress
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import timezone
 
+from integrations.formulas import measure_interval_s
 from integrations.models import Alert, Node
 from integrations.normalize import locality_key, worst
 
@@ -53,6 +55,16 @@ class MergedNode:
     frozen_sources: list[str] = field(default_factory=list)
     # Faits propres à chaque source (Node.details), par outil.
     details: dict[str, dict] = field(default_factory=dict)
+    # Dernière mesure réelle, tous outils de supervision confondus. None : rien
+    # n'a été mesuré — être dans un inventaire n'est pas être observé.
+    last_measured_at: str | None = None
+    measure_interval_s: float | None = None
+    # Type déduit du nom (collector/curate.py), pas déclaré par un outil.
+    node_type_inferred: bool = False
+    # Rôle (Routeur, Commutateur…) et modèle matériel, distincts du type
+    # (collector/curate.py, normalize.classify_type). None : non publié.
+    role: str | None = None
+    model: str | None = None
 
     @property
     def observed(self) -> bool:
@@ -214,7 +226,9 @@ def _fold(group_id: str, members: list[Node]) -> MergedNode:
     fresh_states = {
         node.tool: node.state
         for node in members
-        if node.tool != "itop" and not node.stale and node.state != "unknown"
+        # « silent » (aucune mesure récente dans CET outil) ne contredit pas un
+        # outil qui, lui, mesure : ce n'est pas une observation.
+        if node.tool != "itop" and not node.stale and node.state not in ("unknown", "silent")
     }
     stale_states = {
         node.tool: node.state
@@ -286,7 +300,27 @@ def _fold(group_id: str, members: list[Node]) -> MergedNode:
         stale_sources=[node.tool for node in members if node.stale],
         frozen_sources=[node.tool for node in members if node.frozen],
         details={node.tool: node.details for node in members if node.details},
+        last_measured_at=_last_measured(members),
+        measure_interval_s=min(
+            (measure_interval_s(n.check_interval_s) for n in members if n.tool != "itop"),
+            default=None,
+        ),
     )
+
+
+def _last_measured(members: list[Node]) -> str | None:
+    stamps = [
+        node.measured_at or node.observed_at
+        for node in members
+        if node.tool != "itop"
+        and (node.measured_at or node.state in ("up", "down", "degraded", "maintenance"))
+    ]
+    return max(stamps).astimezone(timezone.utc).isoformat() if stamps else None
+
+
+# Un équipement qui répond mais porte une alerte au moins moyenne ne respecte
+# pas ses seuils : il est PERTURBÉ, pas NORMAL.
+_DISTURBING = ("critical", "high", "medium")
 
 
 def _inherit_locality(merged: list[MergedNode]) -> None:
@@ -361,6 +395,9 @@ def attach_alerts(
             continue
         if alert.kind == "technical" and not alert.frozen:
             severities[node.id].append(alert.severity)
+            # Une alerte mémorisée d'un outil tombé ne prouve plus rien.
+            if not alert.stale and alert.severity in _DISTURBING and node.state == "up":
+                node.state = "degraded"
 
     for node in merged:
         found = severities.get(node.id, [])

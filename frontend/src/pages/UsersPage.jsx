@@ -10,7 +10,7 @@ import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary } from "../components/ui/States";
 import { ROLE_DESCRIPTION, ROLE_LABEL, ROLES } from "../lib/permissions";
 import { severityMeta } from "../lib/vocabulary";
-import { phoneValid, dateTime, num } from "../lib/format";
+import { phoneValid, dateTime, num, MISSING } from "../lib/format";
 import { errorMessage } from "../api/client";
 import { useCurrentUser } from "../hooks/useSession";
 import {
@@ -179,7 +179,7 @@ export default function UsersPage() {
                   return (
                     <tr key={user.id} style={{ opacity: user.is_active ? 1 : 0.55 }}>
                       <td className="font-medium">
-                        {user.full_name || "—"}
+                        {user.full_name || MISSING.notProvided}
                         {isSelf && (
                           <span className="text-[12px] ml-1.5" style={{ color: "var(--ink-3)" }}>
                             (vous)
@@ -194,7 +194,7 @@ export default function UsersPage() {
                           {ROLE_LABEL[user.role] ?? user.role}
                         </Badge>
                       </td>
-                      <td style={{ color: "var(--ink-3)" }}>{user.team || "—"}</td>
+                      <td style={{ color: "var(--ink-3)" }}>{user.team || MISSING.notProvided}</td>
                       <td className="mono-xs" style={{ color: "var(--ink-3)" }}>
                         {user.email ? (
                           <span
@@ -215,11 +215,11 @@ export default function UsersPage() {
                             {user.email}
                           </span>
                         ) : (
-                          "—"
+                          MISSING.notProvided
                         )}
                       </td>
                       <td className="mono-xs" style={{ color: "var(--ink-3)" }}>
-                        {user.phone_number || "—"}
+                        {user.phone_number || MISSING.notProvided}
                       </td>
                       <td>
                         {user.has_pin ? (
@@ -439,7 +439,7 @@ function EmailAlertsPanel() {
                 <DefRow label="Serveur" mono>
                   {data.smtp_host
                     ? `${data.smtp_host}:${data.smtp_port} · ${SECURITY_LABEL[data.security]}`
-                    : "—"}
+                    : "Serveur de courriel non configuré"}
                 </DefRow>
                 <DefRow label="Expéditeur" mono>
                   {data.sender}

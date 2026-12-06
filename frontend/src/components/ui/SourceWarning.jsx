@@ -30,7 +30,7 @@ export default function SourceWarning({ sources, inline = false }) {
         minute: "2-digit",
       })
     : null;
-  const text = `${toolNames(failing)} ${failing.every((tool) => tool.data_until) ? "à l'arrêt" : "en erreur"} — ${
+  const text = `${toolNames(failing)} : ${[...new Set(failing.map((tool) => tool.state_label))].join(", ")} — ${
     since ? `dernière donnée ${since}` : "aucune donnée reçue"
   }`;
   return (

@@ -4,7 +4,8 @@ Journal d'audit — qui a fait quoi, quand, depuis où.
 CE QUI EST TRACÉ : ce qui donne ou retire un accès, et ce qui change une
 règle de mesure. Connexions (réussies et refusées), comptes créés, modifiés,
 désactivés, mots de passe et PIN fixés, sessions coupées, objectifs SLA
-modifiés. Les lectures ne le sont pas : elles n'engagent personne et
+modifiés, déconnexions, accès refusés, rapports téléchargés, essais de
+notification. Les autres lectures ne le sont pas : elles n'engagent personne et
 noieraient le journal.
 
 JAMAIS DE SECRET dans `detail` : ni mot de passe, ni PIN, ni jeton. On note
@@ -32,9 +33,14 @@ logger = logging.getLogger(__name__)
 ACTIONS = {
     "auth.login": "Connexion",
     "auth.login_failed": "Connexion refusée",
+    "auth.logout": "Déconnexion",
+    "auth.locked": "Verrouillage après échecs répétés",
+    "auth.session_rejected": "Session rejouée : toutes les sessions coupées",
+    "access.denied": "Accès refusé",
     "auth.pin_login": "Connexion par PIN",
     "auth.pin_login_failed": "Connexion par PIN refusée",
     "auth.password_changed": "Mot de passe changé",
+    "auth.credentials_initialized": "Identifiant et mot de passe choisis (première connexion)",
     "auth.password_reset_requested": "Réinitialisation du mot de passe demandée",
     "auth.password_reset_completed": "Mot de passe réinitialisé par courriel",
     "auth.password_reset_failed": "Lien de réinitialisation refusé",
@@ -46,7 +52,13 @@ ACTIONS = {
     "user.password_reset": "Mot de passe réinitialisé",
     "user.pin_reset": "PIN réinitialisé",
     "sla.target_updated": "Objectif SLA modifié",
+    "incident.ci_linked": "Équipement rattaché à un ticket",
+    "incident.ci_unlinked": "Rattachement d'un ticket retiré",
     "report.frozen": "Rapport mensuel figé",
+    "report.downloaded": "Rapport téléchargé",
+    "notification.test_sent": "Courriel de test envoyé",
+    "notification.subscribed": "Notifications navigateur activées",
+    "notification.unsubscribed": "Notifications navigateur désactivées",
     "retention.purged": "Purge selon la durée de conservation",
 }
 

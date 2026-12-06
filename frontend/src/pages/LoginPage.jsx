@@ -23,6 +23,11 @@ import { useWindowStore } from "../store/ui";
  * dégradé bleu vers le bas. Le formulaire est toujours affiché en thème
  * clair, quelle que soit la préférence de l'utilisateur.
  */
+const LOGIN_TABS = [
+  { value: "password", label: "Mot de passe", icon: Lock },
+  { value: "pin", label: "Code PIN", icon: KeyRound },
+];
+
 export default function LoginPage() {
   const token = useAuthStore((s) => s.token);
   const role = useAuthStore((s) => s.user?.role);
@@ -62,6 +67,9 @@ export default function LoginPage() {
       clearLogoutReason();
     } else if (logoutReason === "password_changed") {
       setError("Mot de passe modifié. Reconnectez-vous avec le nouveau mot de passe.");
+      clearLogoutReason();
+    } else if (logoutReason === "credentials_changed") {
+      setError("Identifiants enregistrés. Reconnectez-vous avec votre nouvel identifiant et votre nouveau mot de passe.");
       clearLogoutReason();
     }
   }, [logoutReason, clearLogoutReason]);
@@ -129,11 +137,25 @@ export default function LoginPage() {
             }}
             role="tablist"
             aria-label="Mode de connexion"
+            // Motif WAI-ARIA des onglets (AM-26) : un seul onglet au Tab,
+            // flèches / Début / Fin pour passer de l'un à l'autre.
+            onKeyDown={(event) => {
+              const order = LOGIN_TABS.map((tab) => tab.value);
+              const index = order.indexOf(mode);
+              const next = {
+                ArrowRight: order[(index + 1) % order.length],
+                ArrowLeft: order[(index - 1 + order.length) % order.length],
+                Home: order[0],
+                End: order[order.length - 1],
+              }[event.key];
+              if (!next) return;
+              event.preventDefault();
+              setMode(next);
+              setError(null);
+              document.getElementById(`login-tab-${next}`)?.focus();
+            }}
           >
-            {[
-              { value: "password", label: "Mot de passe", icon: Lock },
-              { value: "pin", label: "Code PIN", icon: KeyRound },
-            ].map((tab) => {
+            {LOGIN_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = mode === tab.value;
               return (
@@ -143,7 +165,10 @@ export default function LoginPage() {
                   // INC-44 : l'onglet actif est porté par aria-selected, et le
                   // soulignement suit exactement le même état.
                   role="tab"
+                  id={`login-tab-${tab.value}`}
                   aria-selected={active}
+                  aria-controls="login-panel"
+                  tabIndex={active ? 0 : -1}
                   style={{
                     flex: 1,
                     display: "flex",
@@ -167,7 +192,7 @@ export default function LoginPage() {
                     setError(null);
                   }}
                 >
-                  <Icon size={13} />
+                  <Icon size={13} aria-hidden="true" />
                   {tab.label}
                 </button>
               );
@@ -176,6 +201,9 @@ export default function LoginPage() {
 
           {/* Corps du formulaire */}
           <form
+            id="login-panel"
+            role="tabpanel"
+            aria-labelledby={`login-tab-${mode}`}
             onSubmit={submit}
             style={{ padding: "20px 24px 24px", display: "flex", flexDirection: "column", gap: 14 }}
           >

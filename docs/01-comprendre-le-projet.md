@@ -78,7 +78,7 @@ les droits :
 | Interventions | `/interventions` | Ordres de travail iTop — lecture seule |
 | Collecte ETL | `/integrations` | L'état de la lecture de chaque outil, sa disponibilité sur 30 jours, la qualité de la fusion, les équipements vus par un seul outil, les alertes sans équipement |
 | Utilisateurs | `/utilisateurs` | Gestion des comptes (Chef NOC) |
-| Journal d'audit | `/audit` | Connexions, comptes, objectifs SLA : qui a fait quoi, quand, depuis où (Chef NOC, Directeur) |
+| Journal d'audit | `/audit` | Connexions, comptes, objectifs SLA : qui a fait quoi, quand, depuis où (Chef NOC seul) |
 | Mon compte | `/compte` | Ses identifiants et préférences |
 | Mur d'écrans | `/mur` | Résumé plein écran des incidents iTop (tout le réseau) pour la salle |
 

@@ -133,7 +133,11 @@ def test_pin_lock_per_ip_still_applies(monkeypatch):
 
     assert session_store.is_pin_locked("10.0.0.9", "x") is not None
     assert session_store.is_pin_locked("10.0.0.10", "x") is None
-    # Le compte visé, lui, est bloqué depuis toute adresse.
+    # Cinq échecs d'un tiers ne bloquent pas l'agent ailleurs : le compte ne
+    # se verrouille partout qu'au-delà de cinq fois plus d'échecs.
+    assert session_store.is_pin_locked("10.0.0.10", "Agent") is None
+    for index in range(session_store.PIN_MAX_ATTEMPTS * 4):
+        session_store.register_pin_failure(f"10.1.0.{index}", "agent")
     assert session_store.is_pin_locked("10.0.0.10", "Agent") is not None
 
 

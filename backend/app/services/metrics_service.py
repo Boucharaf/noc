@@ -18,13 +18,14 @@ ce serait rendre au parc de production la charge qu'on vient de lui retirer.
 from __future__ import annotations
 
 import asyncio
+import statistics
 import hashlib
 import logging
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from app.core.config import METRIC_TYPES
+from app.core.config import METRIC_TYPES, link_class
 from app.services import history_service, live_service, node_service
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ async def network_snapshot(
     """Santé du réseau à l'instant présent, sur le périmètre fourni."""
     nodes = await node_service.nodes_with_maintenance(db) if nodes is None else nodes
     summary = await live_service.fleet_summary(nodes, records)
+    no_alerts = await live_service.never_read("alerts", live_service.ALERT_TOOLS)
 
     return {
         "nodes_total": summary["nodes_total"],
@@ -53,8 +55,10 @@ async def network_snapshot(
         "nodes_supervised": summary["nodes_supervised"],
         "nodes_unsupervised": summary["nodes_unsupervised"],
         "availability_basis": summary["availability_basis"],
-        "alerts_total": summary["alerts_total"],
-        "alerts_critical": summary["alerts_by_severity"].get("critical", 0),
+        "alerts_total": None if no_alerts else summary["alerts_total"],
+        "alerts_critical": (
+            None if no_alerts else summary["alerts_by_severity"].get("critical", 0)
+        ),
         "tools_covering": len(
             {tool for node in nodes for tool in (node.get("sources") or {})}
         ),
@@ -177,6 +181,77 @@ _FLEET_AVERAGES = {
 }
 
 
+def _latest_of(node: dict, latest: dict[str, dict[str, float]]) -> dict[str, float]:
+    """Dernière valeur de chaque mesure d'un équipement : premier outil qui la
+    mesure, dans l'ordre de préférence."""
+    sources = node.get("sources") or {}
+    seen: dict[str, float] = {}
+    for tool in _LATEST_ORDER:
+        ref = sources.get(tool)
+        values = latest.get(f"{tool}:{ref}") if ref else None
+        for metric, value in (values or {}).items():
+            seen.setdefault(metric, value)
+    return seen
+
+
+def _links_measured(node: dict) -> bool:
+    """Même règle que link_summary (INC-07) : l'état des interfaces d'un
+    équipement non supervisé, ou dont NetXMS n'a pas répondu, est déclaratif."""
+    return node.get("state") in ("up", "degraded", "down") and (
+        "netxms" not in (node.get("stale_sources") or [])
+    )
+
+
+def degraded_links(nodes: list[dict], latest: dict[str, dict[str, float]], limit: int = 20) -> dict:
+    """Top des liens dégradés (AM-36).
+
+    · Liens SURVEILLÉS hors service, un par un (NetXMS : interfaces activées
+      que l'outil attend actives), les plus gros d'abord — la capacité perdue.
+    · Équipements dont les liens sont les plus CHARGÉS : débit le plus fort
+      des deux sens ÷ capacité installée. NetXMS publie la capacité par
+      interface, mais les débits des outils sont par équipement : la charge
+      est donc par équipement, et dite comme telle.
+
+    Un équipement dont l'état des liens n'est pas mesuré est compté à part,
+    jamais comme « 0 lien en panne ».
+    """
+    down, loaded = [], []
+    watched = unknown = unmeasured = 0
+    for node in nodes:
+        links = [link for f in (node.get("details") or {}).values()
+                 if isinstance(f, dict) for link in (f.get("links") or [])]
+        capacity = _capacity_bps(node)
+        if (links or capacity) and not _links_measured(node):
+            unmeasured += 1
+            continue
+        base = {"node_id": node["id"], "node_name": node.get("name"), "site": node.get("site"),
+                "role": node.get("role"), "link_class": link_class(node)}
+        for link in links:
+            watched += 1
+            if link.get("state") == "down":
+                down.append({**base, "link": link.get("name"),
+                             "speed_bps": link.get("speed_bps") or 0})
+            elif link.get("state") == "unknown":
+                unknown += 1
+        seen = _latest_of(node, latest)
+        flows = [seen[m] for m in ("bandwidth_in_mbps", "bandwidth_out_mbps") if m in seen]
+        if capacity and flows:
+            used = max(flows) * 1e6
+            loaded.append({**base, "used_bps": round(used), "capacity_bps": capacity,
+                           "utilisation_pct": round(100.0 * used / capacity, 2)})
+    down.sort(key=lambda row: (-row["speed_bps"], row["node_name"] or ""))
+    loaded.sort(key=lambda row: -row["utilisation_pct"])
+    return {
+        "watched_links": watched,
+        "links_down": len(down),
+        "links_unknown": unknown,
+        "unmeasured_nodes": unmeasured,
+        "down": down[:limit],
+        "loaded": loaded[:limit],
+        "loaded_nodes": len(loaded),
+    }
+
+
 def _fleet_averages(nodes: list[dict], latest: dict[str, dict[str, float]]) -> dict:
     """Moyennes des dernières valeurs sur le périmètre.
 
@@ -188,25 +263,44 @@ def _fleet_averages(nodes: list[dict], latest: dict[str, dict[str, float]]) -> d
     """
     sums: dict[str, float] = {}
     counts: dict[str, int] = {}
+    latencies: list[float] = []
+    used_bps = capacity_bps = 0.0
+    usage_nodes = 0
     reporting = 0
     for node in nodes:
-        sources = node.get("sources") or {}
-        seen: dict[str, float] = {}
-        for tool in _LATEST_ORDER:
-            ref = sources.get(tool)
-            values = latest.get(f"{tool}:{ref}") if ref else None
-            for metric, value in (values or {}).items():
-                seen.setdefault(metric, value)
+        seen = _latest_of(node, latest)
         if seen:
             reporting += 1
         for metric, value in seen.items():
             if metric in _FLEET_AVERAGES:
                 sums[metric] = sums.get(metric, 0.0) + value
                 counts[metric] = counts.get(metric, 0) + 1
+        if "latency_ms" in seen:
+            latencies.append(float(seen["latency_ms"]))
+        # Capacité UTILISÉE (INC-08) : seulement sur un équipement dont on
+        # connaît À LA FOIS le débit (Zabbix, Centreon) et la capacité installée
+        # (NetXMS) ; le plus chargé des deux sens, liens en duplex intégral.
+        capacity = sum(int(f.get("capacity_bps") or 0) for f in _facts(node, "interfaces"))
+        flows = [seen[m] for m in ("bandwidth_in_mbps", "bandwidth_out_mbps") if m in seen]
+        if capacity and flows:
+            used_bps += max(flows) * 1e6
+            capacity_bps += capacity
+            usage_nodes += 1
     result = {
         field: (round(sums[metric] / counts[metric], 3) if counts.get(metric) else None)
         for metric, field in _FLEET_AVERAGES.items()
     }
+    # KPI-19 : la latence se lit au 95e percentile, pas en moyenne.
+    result["p95_latency_ms"] = round(percentile(latencies, 95), 1) if latencies else None
+    result["capacity_usage"] = (
+        {
+            "nodes": usage_nodes,
+            "used_bps": round(used_bps),
+            "capacity_bps": round(capacity_bps),
+            "utilisation_pct": round(100.0 * used_bps / capacity_bps, 2),
+        }
+        if usage_nodes else None
+    )
     result["metric_types_available"] = sorted(counts)
     result["metric_nodes"] = counts
     result["nodes_measured"] = reporting
@@ -337,6 +431,52 @@ async def node_latest(node_id: str) -> dict:
     }
 
 
+def _jitter_points(points: list[dict]) -> list[dict]:
+    """Gigue (KPI-21, au sens de la RFC 3550) : écart absolu entre deux
+    mesures de latence successives, daté de la seconde. Une seule mesure ne
+    donne aucune gigue — et non une gigue nulle."""
+    ordered = sorted(points, key=lambda point: point["at"])
+    return [
+        {"at": current["at"], "value": abs(float(current["value"]) - float(previous["value"]))}
+        for previous, current in zip(ordered, ordered[1:], strict=False)
+    ]
+
+
+def _capacity_bps(node: dict) -> int:
+    return sum(int(f.get("capacity_bps") or 0) for f in _facts(node, "interfaces"))
+
+
+async def _fetch_metric(node: dict, metric_type: str, start: datetime, end: datetime) -> dict:
+    """Série d'un équipement, mesures calculées par le NOC comprises."""
+    if metric_type == "jitter_ms":
+        result = await history_service.fetch_node_series(node, "latency_ms", start, end)
+        return {**result, "points": _jitter_points(result.get("points") or [])}
+    if metric_type == "bandwidth_util_pct":
+        # KPI-22 : débit (le plus chargé des deux sens, à la minute) ÷ capacité
+        # installée du MÊME équipement. Sans capacité connue : pas de mesure.
+        capacity = _capacity_bps(node)
+        if not capacity:
+            return {"points": [], "errors": []}
+        flows = await asyncio.gather(
+            history_service.fetch_node_series(node, "bandwidth_in_mbps", start, end),
+            history_service.fetch_node_series(node, "bandwidth_out_mbps", start, end),
+        )
+        by_minute: dict[str, float] = {}
+        for flow in flows:
+            for point in flow.get("points") or []:
+                at = datetime.fromisoformat(point["at"]).astimezone(timezone.utc)
+                minute = at.replace(second=0, microsecond=0).isoformat()
+                by_minute[minute] = max(by_minute.get(minute, 0.0), float(point["value"]))
+        return {
+            "points": [
+                {"at": minute, "value": round(100.0 * mbps * 1e6 / capacity, 3)}
+                for minute, mbps in sorted(by_minute.items())
+            ],
+            "errors": [error for flow in flows for error in flow.get("errors", [])],
+        }
+    return await history_service.fetch_node_series(node, metric_type, start, end)
+
+
 async def network_series(
     metric_type: str,
     period: str | None = None,
@@ -345,6 +485,7 @@ async def network_series(
     organisation: str | None = None,
     node_type: str | None = None,
     nodes: list[dict] | None = None,
+    previous: bool = False,
 ) -> dict:
     """Courbe agrégée du réseau, sur un ÉCHANTILLON d'équipements.
 
@@ -364,6 +505,11 @@ async def network_series(
     if node_type:
         nodes = [node for node in nodes if node.get("node_type") == node_type]
     window_start, window_end = history_service.resolve_window(period, None, None)
+    span = window_end - window_start
+    if previous:
+        # AM-18 : la période de même durée qui précède, sur le MÊME
+        # échantillon (le tirage ne dépend que de la période et de la mesure).
+        window_start, window_end = window_start - span, window_start
     population = len(nodes)
     # On n'échantillonne que les équipements qu'un outil À COURBES voit : la
     # base NetXMS, Nagios et iTop n'en fournissent pas. Tirer parmi tout le
@@ -378,6 +524,8 @@ async def network_series(
     candidates = [
         node for node in nodes
         if measurable_tools.intersection((node.get("sources") or {}).keys())
+        # L'utilisation n'existe que là où la capacité installée est connue.
+        and (metric_type != "bandwidth_util_pct" or _capacity_bps(node))
     ]
     ranked = sorted(
         candidates,
@@ -388,7 +536,7 @@ async def network_series(
 
     results = await asyncio.gather(
         *(
-            history_service.fetch_node_series(node, metric_type, window_start, window_end)
+            _fetch_metric(node, metric_type, window_start, window_end)
             for node in ranked
         ),
         return_exceptions=True,
@@ -418,11 +566,18 @@ async def network_series(
                 "node_id": node["id"],
                 "node_name": node.get("name"),
                 "site": node.get("site"),
+                # Les seuils dépendent de la classe de liaison (config.METRIC_BANDS).
+                "role": node.get("role"),
+                "link_class": link_class(node),
                 "avg_value": round(sum(values) / len(values), 3),
                 # AM-17, KPI-19/22 : le p95 écarte les pics isolés que le
                 # maximum retient, sans masquer une dégradation durable.
                 "p95_value": round(percentile(values, 95), 3),
                 "max_value": round(max(values), 3),
+                # KPI-21 : la gigue est l'écart-type de la latence.
+                "stddev_value": (
+                    round(statistics.pstdev(values), 3) if len(values) > 1 else None
+                ),
                 "nb_points": len(values),
             }
         )
@@ -446,8 +601,22 @@ async def network_series(
         for minute, node_values in sorted(buckets.items())
     ]
 
+    # Distingue « la mesure n'est pas publiée » de « l'historique se
+    # construit » : un graphique vide ne dit pas lequel des deux.
+    if not candidates:
+        history_status = "not_published"
+    elif not points:
+        history_status = "source_error" if source_errors else "building"
+    else:
+        first = datetime.fromisoformat(points[0]["at"])
+        covered = (window_end - first).total_seconds() / max(1.0, span.total_seconds())
+        history_status = "partial" if covered < 0.5 else "ok"
+
     return {
         "metric_type": metric_type,
+        "previous": previous,
+        "history_status": history_status,
+        "span_s": int(span.total_seconds()),
         "points": points,
         "sampled_nodes": len(ranked),
         "population_nodes": population,

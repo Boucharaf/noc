@@ -24,8 +24,9 @@ import { LineChart } from "../components/charts";
 import { Notice } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
+import { rowKeyHandler } from "../lib/a11y";
 import { NodeStateBadge, SeverityBadge } from "../components/ui/Badge";
-import { plural, decimal, duration, monthLabel, num, pct, availabilityPct } from "../lib/format";
+import { pluralS, plural, decimal, duration, monthLabel, num, pct, availabilityPct } from "../lib/format";
 import { LEVEL, localityKey } from "../lib/locality";
 import { fleetColor, THRESHOLDS } from "../lib/vocabulary";
 import { errorMessage } from "../api/client";
@@ -44,6 +45,7 @@ import {
   useOverview,
   useSlaIncidents,
 } from "../hooks/queries";
+import Term from "../components/ui/Term";
 
 /**
  * Vue de direction — réservée aux directeurs.
@@ -69,7 +71,7 @@ import {
  */
 
 /** Points d'attention rédigés à partir des données, du plus grave au moins grave. */
-function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, period = "30 j" }) {
+function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, period }) {
   const insights = [];
   const rows = (breakdown?.rows ?? []).filter((row) => !row.unlocated);
   const levelLabel = LEVEL[level]?.label ?? "Zone";
@@ -77,28 +79,28 @@ function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, p
   if (overview?.incidents_critical) {
     insights.push({
       tone: "critical",
-      text: `${num(overview.incidents_critical)} incident(s) iTop critique(s) ouvert(s).`,
+      text: `${num(overview.incidents_critical)} incident${pluralS(overview.incidents_critical)} iTop critique${pluralS(overview.incidents_critical)} ouvert${pluralS(overview.incidents_critical)}.`,
       to: "/incidents?severity=critical",
     });
   }
   if (openIncidents?.critical_unassigned) {
     insights.push({
       tone: "critical",
-      text: `${num(openIncidents.critical_unassigned)} incident(s) critique(s) sans agent : personne ne les traite.`,
+      text: `${num(openIncidents.critical_unassigned)} incident${pluralS(openIncidents.critical_unassigned)} critique${pluralS(openIncidents.critical_unassigned)} sans agent : personne ne les traite.`,
       to: "/incidents?severity=critical",
     });
   }
   if (overview?.incidents_unassigned) {
     insights.push({
       tone: "warning",
-      text: `${num(overview.incidents_unassigned)} incident(s) iTop sans agent affecté.`,
+      text: `${num(overview.incidents_unassigned)} incident${pluralS(overview.incidents_unassigned)} iTop sans agent affecté.`,
       to: "/incidents",
     });
   }
   if (sla?.totals?.breached) {
     insights.push({
       tone: "critical",
-      text: `${num(sla.totals.breached)} engagement(s) de délai non tenu(s) sur ${period} (respect ${pct(
+      text: `${num(sla.totals.breached)} engagement${pluralS(sla.totals.breached)} de délai non tenu${pluralS(sla.totals.breached)} sur ${period} (respect ${pct(
         sla.totals.compliance_pct,
         1,
       )}).`,
@@ -108,7 +110,7 @@ function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, p
   if (kpis?.recurrent_nodes) {
     insights.push({
       tone: "warning",
-      text: `${num(kpis.recurrent_nodes)} équipement(s) récurrent(s) : ${num(
+      text: `${num(kpis.recurrent_nodes)} équipement${pluralS(kpis.recurrent_nodes)} récurrent${pluralS(kpis.recurrent_nodes)} : ${num(
         kpis.recurrent_incidents,
       )} tickets sur ${period} (au moins ${kpis.recurrent_threshold} chacun).`,
     });
@@ -129,7 +131,7 @@ function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, p
         tone: row.availability_pct < THRESHOLDS.fleet[1] ? "critical" : "warning",
         text: `${levelLabel} ${row.name} : parc en service ${availabilityPct(row.availability_pct, 1)}, ${num(
           row.down,
-        )} équipement(s) en panne sur ${num(row.nodes)}.`,
+        )} équipement${pluralS(row.down)} hors service sur ${num(row.nodes)}.`,
         row,
       });
     }
@@ -139,16 +141,16 @@ function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, p
     .slice(0, 2)) {
     insights.push({
       tone: "warning",
-      text: `SLA — ${row.name} : ${pct(row.compliance_pct, 1)} de respect (${num(row.breached)} dépassement(s)).`,
+      text: `SLA — ${row.name} : ${pct(row.compliance_pct, 1)} de respect (${num(row.breached)} dépassement${pluralS(row.breached)}).`,
       to: "/sla",
     });
   }
   const unlocated = (breakdown?.rows ?? []).find((row) => row.unlocated);
-  if (unlocated && breakdown?.totals?.nodes && unlocated.nodes / breakdown.totals.nodes > 0.1) {
+  if (unlocated?.nodes_share_pct > 10) {
     insights.push({
       tone: "info",
-      text: `${num(unlocated.nodes)} équipement(s) (${pct(
-        (100 * unlocated.nodes) / breakdown.totals.nodes,
+      text: `${num(unlocated.nodes)} équipement${pluralS(unlocated.nodes)} (${pct(
+        unlocated.nodes_share_pct,
         0,
       )}) sans ${levelLabel.toLowerCase()} renseignée dans les outils : comptés, mais non localisés.`,
     });
@@ -176,14 +178,20 @@ function RankingTable({ rows, level, slaByName, onSelect }) {
           <th style={{ width: 150 }}>{level === "node" ? "État" : "Parc en service"}</th>
           {level !== "node" && <th style={{ width: 56, textAlign: "right" }}>Panne</th>}
           <th style={{ width: 68, textAlign: "right" }}>Incidents</th>
-          {showSla && <th style={{ width: 64, textAlign: "right" }}>SLA</th>}
+          {showSla && <th style={{ width: 64, textAlign: "right" }}><Term name="SLA" /></th>}
         </tr>
       </thead>
       <tbody>
         {rows.map((row) => {
           const slaRow = slaByName.get(level === "node" ? row.key : localityKey(row.name));
           return (
-            <tr key={row.key} className={row.unlocated ? "" : "row-clickable"} onClick={() => onSelect(row)}>
+            <tr
+              key={row.key}
+              className={row.unlocated ? "" : "row-clickable"}
+              onClick={() => onSelect(row)}
+              tabIndex={row.unlocated ? undefined : 0}
+              onKeyDown={row.unlocated ? undefined : rowKeyHandler(() => onSelect(row))}
+            >
               <td>
                 <span
                   className="font-medium"
@@ -351,7 +359,7 @@ export default function DirectionView() {
 
       {/* Z3 — ce qui demande une décision, et l'évolution */}
       <div className="grid grid-cols-12 gap-3.5 items-start">
-        <Panel
+        <Panel scope={{ period: "window" }}
           title="Points d'attention"
           accent={insights.some((item) => item.tone === "critical") ? "var(--sev-critical)" : "var(--state-up)"}
           className={`col-span-12 ${showTrend ? "xl:col-span-5" : ""}`}
@@ -421,7 +429,7 @@ export default function DirectionView() {
 
       {/* Où — carte et classement, cliquables jusqu'au site */}
       <div className="grid grid-cols-12 gap-3.5 items-start">
-        <Panel
+        <Panel scope={{ period: "live" }}
           title={level === "region" ? "Parc en service par région" : `Carte — ${scopeLabel(scope)}`}
           subtitle="clic pour descendre"
           className="col-span-12 xl:col-span-6"
@@ -430,7 +438,7 @@ export default function DirectionView() {
           <TerritoryMap level={level} rows={breakdown.data?.rows} region={scope.region} onSelect={drill} height={360} />
         </Panel>
 
-        <Panel
+        <Panel scope={{ period: "live" }}
           title={`Classement — ${LEVEL[level]?.plural ?? ""}`}
           subtitle="les plus en difficulté d'abord"
           className="col-span-12 xl:col-span-6"
@@ -454,7 +462,7 @@ export default function DirectionView() {
       {(severityRows.length > 0 || causeItems.length > 0) && (
         <div className="grid grid-cols-12 gap-3.5">
           {severityRows.length > 0 && (
-            <Panel
+            <Panel scope={{ period: "window" }}
               title={`Engagements par gravité (${period})`}
               to="/sla"
               toLabel="Détail SLA"
@@ -499,7 +507,7 @@ export default function DirectionView() {
             </Panel>
           )}
           {causeItems.length > 0 && (
-            <Panel
+            <Panel scope={{ period: "window" }}
               title="Principales causes"
               subtitle={`code de résolution iTop, ${period}${
                 kpis.data?.without_cause_pct != null
@@ -516,7 +524,7 @@ export default function DirectionView() {
 
       {/* 5. Grille de l'agence et organisations */}
       <div className="grid grid-cols-12 gap-3.5 items-start">
-        <Panel
+        <Panel scope={{ period: "window" }}
           title="KPI incidents"
           subtitle={`grille de l'agence · tickets iTop, ${period} et file en cours`}
           className={`col-span-12 ${orgRows.length ? "xl:col-span-6" : ""}`}
@@ -528,11 +536,11 @@ export default function DirectionView() {
             query={kpis}
             skeleton={<SkeletonRows rows={8} columns={4} />}
           >
-            {(data) => <IncidentScorecard kpis={data} open={openIncidents.data} sla={slaTotals} />}
+            {(data) => <IncidentScorecard kpis={data} open={openIncidents.data} sla={slaTotals} period={period} />}
           </QueryBoundary>
         </Panel>
         {orgRows.length > 0 && (
-          <Panel
+          <Panel scope={{ period: "window" }}
             title="Parc en service par organisation"
             subtitle={`ministères et structures (CI iTop) · incidents et SLA sur ${period}`}
             className="col-span-12 xl:col-span-6"
@@ -548,7 +556,7 @@ export default function DirectionView() {
       {(topSites.length > 0 || recurrentRows.length > 0) && (
         <div className="grid grid-cols-12 gap-3.5 items-start">
           {topSites.length > 0 && (
-            <Panel
+            <Panel scope={{ period: "window" }}
               title="Top 10 des sites les plus incidentés"
               subtitle={`tickets iTop ouverts sur ${period}`}
               className={`col-span-12 ${recurrentRows.length ? "xl:col-span-6" : ""}`}
@@ -560,7 +568,7 @@ export default function DirectionView() {
             </Panel>
           )}
           {recurrentRows.length > 0 && (
-            <Panel
+            <Panel scope={{ period: "window" }}
               title="Équipements récurrents"
               subtitle={`au moins ${kpis.data.recurrent_threshold} tickets sur ${period}`}
               accent="var(--sev-medium)"

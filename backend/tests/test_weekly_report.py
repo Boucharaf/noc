@@ -22,6 +22,12 @@ def _data():
         },
         "incidents": {"total": 20, "resolved": 15, "resolution_rate_pct": 75.0, "breached": 3},
         "sla": {"compliance_pct": 88.0, "mtto_minutes": 30.0, "mttr_minutes": 300.0},
+        "old_alerts": {
+            "total": 1, "unacknowledged": 1, "obsolete": 1, "obsolete_after_days": 30,
+            "rows": [{"node_name": "PA-RTR-01", "site": None, "tool": "netxms",
+                      "severity": "critical", "age_minutes": 900_000.0,
+                      "acknowledged": False}],
+        },
     }
 
 
@@ -33,8 +39,36 @@ def test_weekly_pdf_renders_with_accents_and_missing_sections():
     finally:
         os.remove(path)
     # Sections absentes (iTop et journal indisponibles) : le rapport sort quand même.
-    path = weekly.render_pdf({**_data(), "availability": None, "incidents": None, "sla": None})
+    path = weekly.render_pdf({
+        **_data(), "availability": None, "incidents": None, "sla": None, "old_alerts": None,
+    })
     os.remove(path)
+
+
+def test_weekly_report_lists_alerts_older_than_seven_days(monkeypatch):
+    """INC-13 : les alertes actives depuis plus de 7 jours, les plus anciennes
+    d'abord ; les récentes n'y figurent pas."""
+    from app.services import alerts_service
+
+    async def fake_list_alerts(**_kwargs):
+        return {
+            "obsolete_after_days": 30,
+            "alerts": [
+                {"key": "a", "age_minutes": 60.0, "acknowledged": False, "obsolete": False},
+                {"key": "b", "age_minutes": 8 * 1440.0, "acknowledged": True, "obsolete": False},
+                {"key": "c", "age_minutes": 40 * 1440.0, "acknowledged": False, "obsolete": True},
+            ],
+        }
+
+    monkeypatch.setattr(alerts_service, "list_alerts", fake_list_alerts)
+    old = asyncio.run(weekly._old_alerts())
+    assert [row["key"] for row in old["rows"]] == ["c", "b"]
+    assert (old["total"], old["unacknowledged"], old["obsolete"]) == (2, 1, 1)
+
+
+def test_weekly_report_names_missing_values():
+    assert weekly._fmt_pct(None) == weekly.NO_DATA
+    assert weekly._fmt_minutes(None) == weekly.NO_DATA
 
 
 def test_weekly_report_is_sent_once_per_week(monkeypatch):

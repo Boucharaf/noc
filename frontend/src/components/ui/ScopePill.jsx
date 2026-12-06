@@ -13,16 +13,18 @@ import { windowLabel, useWindowStore } from "../../store/ui";
  *                      court, par exemple) ;
  *   territorial      → le bloc ne sait filtrer que par localité (agrégats
  *                      journaliers, journal historique) : si organisation ou
- *                      type sont choisis, la pastille le signale.
+ *                      type sont choisis, la pastille le signale ;
+ *   place            → l'objet du bloc quand ce n'est pas le périmètre de la
+ *                      barre (« cet équipement », « tout le réseau »).
  */
-export default function ScopePill({ period = "live", territorial = false }) {
+export default function ScopePill({ period = "live", territorial = false, place: fixedPlace }) {
   const scope = useScopeStore();
   const hours = useWindowStore((s) => s.hours);
   const attributes = Boolean(scope.organisation || scope.nodeType);
-  const place = territorial ? scopeLabel(scope) : fullScopeLabel(scope);
+  const place = fixedPlace ?? (territorial ? scopeLabel(scope) : fullScopeLabel(scope));
   const when =
     period === "window" ? windowLabel(hours) : period === "live" ? "instantané" : period;
-  const ignored = territorial && attributes;
+  const ignored = !fixedPlace && territorial && attributes;
 
   return (
     <span

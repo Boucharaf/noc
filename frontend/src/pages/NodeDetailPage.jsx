@@ -17,13 +17,15 @@ import {
   ToolTag,
 } from "../components/ui/Badge";
 import { PageHeader } from "../components/layout/TopBar";
-import { QueryBoundary } from "../components/ui/States";
+import { QueryBoundary, SkeletonBlock } from "../components/ui/States";
+import { rowKeyHandler } from "../lib/a11y";
 import {
   ageFrom,
   bandwidth,
   dateTime,
   decimal,
   smartTime,
+  MISSING,
 } from "../lib/format";
 import {
   METRIC_TYPES,
@@ -31,7 +33,9 @@ import {
   nodeStateMeta,
   nodeTypeInfo,
   nodeTypeLabel,
+  linkClassOf,
   thresholdColor,
+  thresholdLine,
   toolLabel,
 } from "../lib/vocabulary";
 import {
@@ -74,9 +78,11 @@ export default function NodeDetailPage() {
 
   const nodeQuery = useNode(id);
   const latest = useNodeLatest(id);
-  const incidents = useNodeIncidents(id, 30);
+  const incidents = useNodeIncidents(id);
 
   const node = nodeQuery.data;
+  // Seuils de la classe de liaison de CET équipement (VSAT, faisceau, fibre).
+  const linkClass = linkClassOf(node?.role);
   // Seules les mesures que l'outil source publie pour CET équipement ont une
   // tuile et un bouton de télémétrie ; les autres sont nommées sur une ligne.
   const collected = latest.data
@@ -148,7 +154,21 @@ export default function NodeDetailPage() {
       <QueryBoundary query={nodeQuery} empty={(d) => !d}>
         {(data) => (
           <>
+            {/* Connu du seul inventaire : rien ne mesure son état (AM-23). */}
+            {!data.source_tools?.length && (
+              <p
+                className="text-[12.5px] px-2.5 py-2 rounded"
+                style={{ color: "var(--ink-2)", background: "var(--surface-2)", border: "1px solid var(--border)" }}
+                role="status"
+              >
+                <strong>{MISSING.unsupervised}</strong> : connu de l&apos;inventaire, aucun outil de
+                supervision ne mesure son état. Il n&apos;est jamais compté hors service ni dans les taux.
+                Action : le déclarer dans un outil de supervision (Zabbix, Centreon, NetXMS…).
+              </p>
+            )}
+
             {/* --- Dernières mesures --- */}
+            {latest.isLoading && <SkeletonBlock height={96} />}
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
               {collected.map((type) => {
                 const info = metricMeta(type);
@@ -156,12 +176,15 @@ export default function NodeDetailPage() {
                 const value = point?.value ?? null;
                 return (
                   <Stat
+                    query={latest}
+                    updatedAt={point?.time}
+                    period="dernière mesure (6 h au plus)"
                     key={type}
                     compact
                     label={info.label}
                     value={
                       value === null
-                        ? "—"
+                        ? MISSING.noData
                         : type.startsWith("bandwidth")
                           ? bandwidth(value)
                           : `${decimal(value, info.digits)}${info.unit === "%" ? " %" : info.unit ? ` ${info.unit}` : ""}`
@@ -169,15 +192,18 @@ export default function NodeDetailPage() {
                     color={
                       value === null
                         ? "var(--ink-3)"
-                        : (thresholdColor(type, value) ?? undefined)
+                        : (thresholdColor(type, value, linkClass) ?? undefined)
                     }
                     hint={point ? ageFrom(point.time) : "non collectée"}
                     gauge={
-                      value !== null && info.target != null && info.higherIsBetter !== null
+                      value !== null && thresholdLine(type, linkClass) != null && info.higherIsBetter !== null
                         ? {
                             value,
-                            target: info.target,
-                            max: GAUGE_MAX[type] ?? (info.unit === "%" ? 100 : Math.max(info.target * 2, value)),
+                            target: thresholdLine(type, linkClass),
+                            max:
+                              info.unit === "%"
+                                ? 100
+                                : Math.max(GAUGE_MAX[type] ?? 0, thresholdLine(type, linkClass) * 2, value),
                           }
                         : undefined
                     }
@@ -204,7 +230,7 @@ export default function NodeDetailPage() {
                       ? `${meta.label}${meta.unit ? ` (${meta.unit})` : ""}`
                       : undefined
                   }
-                  scope={{ period: "window" }}
+                  scope={{ period: "window", place: "cet équipement" }}
                 >
                   <>
                     <div className="flex flex-wrap gap-1 mb-2">
@@ -216,6 +242,7 @@ export default function NodeDetailPage() {
                             key={type}
                             type="button"
                             className="btn btn-sm"
+                            aria-pressed={active}
                             style={{
                               background: active
                                 ? "var(--accent-soft)"
@@ -234,7 +261,7 @@ export default function NodeDetailPage() {
                       query={series}
                       compact
                       emptyMessage="Aucune mesure sur cette période"
-                      emptyHint={`Vérifier si ${data.source_tools.map(toolLabel).join(", ") || "une source"} publie cette métrique.`} minHeight={230}>
+                      emptyHint={`Vérifier si ${(data.source_tools ?? []).map(toolLabel).join(", ") || "une source"} publie cette métrique.`} minHeight={230}>
                       {(points) => (
                         <>
                           <LineChart
@@ -244,7 +271,7 @@ export default function NodeDetailPage() {
                               smartTime(point.at ?? point.time),
                             )}
                             yMax={meta.unit === "%" ? 100 : undefined}
-                            targetLine={meta.target}
+                            targetLine={thresholdLine(activeMetric, linkClass)}
                             valueFormatter={(value) =>
                               `${decimal(value, meta.digits)} ${meta.unit}`
                             }
@@ -302,22 +329,22 @@ export default function NodeDetailPage() {
 
               {/* --- Identité --- */}
               <div className="col-span-12 xl:col-span-4 space-y-2.5">
-                <Panel title="Identité">
+                <Panel scope={{ period: "live", place: "cet équipement" }} title="Identité">
                   <DefRow label="Nom">{data.name}</DefRow>
                   <DefRow label="Adresse IP" mono>
-                    {data.ip_address || "—"}
+                    {data.ip_address || MISSING.notProvided}
                   </DefRow>
                   <DefRow label="Type">
                     {nodeTypeLabel(data.node_type) || "non renseigné"}
+                    {data.node_type_inferred && " (déduit du nom)"}
                   </DefRow>
-                  {(nodeTypeInfo(data.node_type).model ||
-                    Object.values(data.details ?? {}).find((facts) => facts?.inventory?.model)) && (
-                    <DefRow label="Modèle">
-                      {nodeTypeInfo(data.node_type).model ??
-                        Object.values(data.details ?? {}).find((facts) => facts?.inventory?.model)
-                          ?.inventory.model}
-                    </DefRow>
-                  )}
+                  <DefRow label="Rôle">{data.role || MISSING.notProvided}</DefRow>
+                  <DefRow label="Modèle">
+                    {data.model ??
+                      nodeTypeInfo(data.node_type).model ??
+                      Object.values(data.details ?? {}).find((facts) => facts?.inventory?.model)?.inventory.model ??
+                      MISSING.notProvided}
+                  </DefRow>
                   <DefRow label="État">
                     <span style={{ color: stateMeta?.color }}>
                       {stateMeta?.label ?? "inconnu"}
@@ -338,7 +365,7 @@ export default function NodeDetailPage() {
                       name={data.name}
                     />
                   </DefRow>
-                  <DefRow label="Organisation">{data.organisation || "—"}</DefRow>
+                  <DefRow label="Organisation">{data.organisation || MISSING.notProvided}</DefRow>
                   <DefRow label="Dernière mesure" mono>
                     {lastMeasure ? dateTime(lastMeasure) : "aucune"}
                   </DefRow>
@@ -359,7 +386,7 @@ export default function NodeDetailPage() {
                   )}
                 </Panel>
 
-                <Panel title="Supervision" subtitle="identifiants par outil">
+                <Panel scope={{ period: "live", place: "cet équipement" }} title="Supervision" subtitle="identifiants par outil">
                   {data.source_refs?.length ? (
                     <ul className="space-y-1">
                       {data.source_refs.map((ref) => (
@@ -397,7 +424,7 @@ export default function NodeDetailPage() {
                 <SourceFacts details={data.details} />
 
                 {(data.maintenances?.length > 0 || data.work_orders?.length > 0) && (
-                  <Panel title="Maintenances et interventions" subtitle="iTop et Zabbix">
+                  <Panel scope={{ period: "live", place: "cet équipement" }} title="Maintenances et interventions" subtitle="iTop et Zabbix">
                     <ul className="space-y-1.5 text-[12px]">
                       {(data.maintenances ?? []).map((window) => (
                         <li key={window.key}>
@@ -429,7 +456,7 @@ export default function NodeDetailPage() {
             </div>
 
             {/* --- Incidents de cet équipement --- */}
-            <Panel
+            <Panel scope={{ period: "live", place: "cet équipement" }}
               title="Alertes des outils sur cet équipement"
               subtitle="en cours"
               flush
@@ -458,6 +485,8 @@ export default function NodeDetailPage() {
                           key={incident.id}
                           className={`row-clickable sev-edge sev-edge-${incident.severity}`}
                           onClick={() => setSelectedIncident(incident.id)}
+                          tabIndex={0}
+                          onKeyDown={rowKeyHandler(() => setSelectedIncident(incident.id))}
                         >
                           <td>
                             <SeverityBadge severity={incident.severity} source={incident.source_severity} tool={incident.tool} />
@@ -469,7 +498,7 @@ export default function NodeDetailPage() {
                             className="truncate-cell"
                             title={incident.description ?? ""}
                           >
-                            {incident.description || "—"}
+                            {incident.description || "Sans description"}
                           </td>
                           <td>
                             <ToolTag tool={incident.source_tool} />
@@ -515,7 +544,7 @@ function SourceState({ node, tool }) {
           : "Cet outil ne voit pas le même état que les autres."
       }
     >
-      {stale ? "muet" : "voit"}
+      {stale ? "sans réponse" : "voit"}
       {state ? ` — ${stale ? "dernier état " : ""}${nodeStateMeta(state).label.toLowerCase()}` : ""}
     </span>
   );

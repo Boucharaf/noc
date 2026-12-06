@@ -26,7 +26,7 @@ import logging
 from datetime import datetime, timezone
 
 from app.core.config import COLLECT_INTERVAL_S, CORE_GROUPS, NODE_STATES, SUPERVISION_TOOLS
-from app.db.redis_client import get_store
+from app.db.redis_client import get_store, redis_sync
 from collector.state import (
     KEY_ALERTS,
     KEY_LATEST,
@@ -36,6 +36,7 @@ from collector.state import (
     KEY_TREND,
     KEY_WORK_ORDERS,
 )
+from integrations import formulas
 from integrations.config import tool_config
 
 logger = logging.getLogger(__name__)
@@ -100,11 +101,38 @@ async def get_meta() -> dict:
     return meta
 
 
+_stalled: tuple | None = None
+
+
 async def get_nodes() -> list[dict]:
+    """Le parc. Point de lecture unique : tableau de bord, carte, inventaire,
+    rapports et KPI en tirent les mêmes états.
+
+    Collecteur en retard de plus de deux cycles : plus rien ne démontre les
+    états, ils deviennent inconnus ICI, donc partout (KPI-27).
+    """
+    global _stalled
     nodes = await _read_cached(KEY_NODES)
     if nodes is None:
         raise SnapshotUnavailable()
-    return nodes
+    meta = await _read_cached(KEY_META)
+    age = formulas.age_s(meta.get("collected_at")) if isinstance(meta, dict) else None
+    if age is None or age <= formulas.LATE_INTERVALS * COLLECT_INTERVAL_S:
+        return nodes
+    # Même liste tant que l'instantané ne change pas (comparée par identité).
+    if _stalled is None or _stalled[0] is not nodes:
+        _stalled = (nodes, [
+            {**n, "state": "unknown", "last_known_states": {"noc": n.get("state")}}
+            if n.get("state") in formulas.SUPERVISED_STATES else n
+            for n in nodes
+        ])
+    return _stalled[1]
+
+
+def node_freshness(node: dict, seen: str | None) -> str:
+    return formulas.freshness(
+        formulas.age_s(seen), node.get("measure_interval_s") or formulas.measure_interval_s()
+    )
 
 
 async def get_latest() -> dict[str, dict[str, float]]:
@@ -226,6 +254,45 @@ async def get_tools_health() -> list[dict]:
     return rows
 
 
+ALERT_TOOLS = ("zabbix", "centreon", "netxms", "nagios", "nsp")
+
+
+def site_names(site: str) -> list[str]:
+    """Écritures d'un site dans le journal : celle retenue et les anciennes."""
+    try:
+        meta = json.loads(redis_sync.get(KEY_META) or "{}")
+    except Exception:  # noqa: BLE001 — le nom affiché suffit alors
+        return [site]
+    for item in (meta.get("cleanup") or {}).get("site_spellings") or []:
+        if item.get("kept") == site:
+            return sorted({site, *item["names"]})
+    return [site]
+
+
+async def cleanup_report() -> dict:
+    return (await _meta_or_empty()).get("cleanup") or {}
+
+
+async def tool_log(tool: str) -> dict:
+    """Dernier succès et dernière erreur d'un outil (sans expiration)."""
+    try:
+        return await get_store().read_tool_log(tool)
+    except Exception:  # noqa: BLE001 — information d'appoint
+        logger.warning("Journal de %s illisible", tool, exc_info=True)
+        return {}
+
+
+async def never_read(stream: str, tools: tuple[str, ...]) -> bool:
+    """Vrai si AUCUN de ces outils n'a jamais livré ce flux.
+
+    Un décompte sur une liste vide vaut alors « indisponible » et non 0.
+    """
+    sources = (await _meta_or_empty()).get("source_data") or {}
+    return bool(sources) and not any(
+        ((sources.get(tool) or {}).get(stream) or {}).get("collected_at") for tool in tools
+    )
+
+
 async def _meta_or_empty() -> dict:
     """Métadonnées du cycle, ou {} : une information de fraîcheur manquante
     ne doit jamais empêcher d'afficher l'inventaire ou les incidents."""
@@ -277,12 +344,17 @@ async def source_stream(tool: str, stream: str = "alerts") -> dict:
 def last_seen_at(node: dict, collected: dict[str, str]) -> str | None:
     """Dernière OBSERVATION d'un équipement par un outil de supervision.
 
+    Date de la mesure quand l'outil la publie (collector/merge.py).
+
     INC-03 / INC-04 : la colonne « Vu » lisait un champ que rien ne publiait
     et affichait « jamais » pour tout le parc, y compris les équipements
     NORMAL. L'heure retenue est la dernière collecte réussie des outils qui
     le supervisent (iTop, la CMDB, n'observe rien). None : aucun outil de
     supervision ne le voit — il est alors « non supervisé ».
     """
+    if "last_measured_at" in node:
+        return node["last_measured_at"]
+    # Instantané publié par une version précédente du collecteur.
     stamps = [
         collected[tool] for tool in (node.get("sources") or {})
         if tool != "itop" and tool in collected
@@ -300,7 +372,7 @@ def is_fresh(stamp: str | None) -> bool:
         return False
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - when).total_seconds() <= 2 * COLLECT_INTERVAL_S
+    return formulas.freshness(formulas.age_s(when), formulas.measure_interval_s()) == "fresh"
 
 
 async def snapshot_age_s() -> float | None:
@@ -359,7 +431,7 @@ async def fleet_summary(
     total = len(nodes)
     up = by_state.get("up", 0)
     supervised = supervised_count(by_state)
-    unsupervised = by_state.get("unknown", 0) + by_state.get("silent", 0)
+    unsupervised = formulas.unsupervised_count(by_state)
     return {
         "nodes_total": total,
         "nodes_by_state": by_state,
@@ -381,7 +453,7 @@ async def fleet_summary(
         # s'affiche à 0 % sans aucune panne (amendement CTC, AM-29).
         # None = aucun équipement supervisé : l'écran affiche « Non supervisé ».
         "fleet_availability_pct": (
-            round(100.0 * up / supervised, 2) if supervised else None
+            formulas.in_service_pct(by_state)
         ),
         "nodes_supervised": supervised,
         "nodes_unsupervised": unsupervised,
@@ -416,7 +488,7 @@ def supervised_count(by_state: dict[str, int]) -> int:
     Règle unique du NOC (AM-29) : la maintenance planifiée et l'absence
     d'observation (inconnu, muet) sortent du dénominateur de tous les taux.
     """
-    return sum(by_state.get(state, 0) for state in ("up", "degraded", "down"))
+    return formulas.supervised_count(by_state)
 
 
 async def sites_summary(
@@ -492,9 +564,9 @@ async def sites_summary(
         # sans aucun équipement supervisé rend None → « Non supervisé ».
         supervised = supervised_count(bucket)
         bucket["supervised"] = supervised
-        bucket["unsupervised"] = bucket["unknown"] + bucket["silent"]
+        bucket["unsupervised"] = formulas.unsupervised_count(bucket)
         bucket["availability_pct"] = (
-            round(100 * bucket["up"] / supervised, 2) if supervised else None
+            formulas.in_service_pct(bucket)
         )
 
     rows = list(sites.values())
@@ -540,9 +612,9 @@ async def summarise_organisations(
     for bucket in organisations.values():
         supervised = supervised_count(bucket)
         bucket["supervised"] = supervised
-        bucket["unsupervised"] = bucket["unknown"] + bucket["silent"]
+        bucket["unsupervised"] = formulas.unsupervised_count(bucket)
         bucket["availability_pct"] = (
-            round(100 * bucket["up"] / supervised, 2) if supervised else None
+            formulas.in_service_pct(bucket)
         )
     return sorted(
         organisations.values(),

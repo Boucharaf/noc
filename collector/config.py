@@ -44,6 +44,13 @@ SLOW_INTERVAL_S = max(COLLECT_INTERVAL_S, _int("COLLECT_SLOW_INTERVAL_S", 300))
 # absorber un outil lent.
 OBSERVATION_GAP_S = max(3 * COLLECT_INTERVAL_S, 300)
 
+# Sites de test laissés dans les référentiels (INC-35). Vide = aucun.
+SITE_TEST_NAMES = tuple(
+    item.strip()
+    for item in os.getenv("SITE_TEST_NAMES", "Bordeaux,Grenoble,Demo").split(",")
+    if item.strip()
+)
+
 # Une source dont la dernière donnée est plus ancienne que ce délai est
 # ARRÊTÉE (dump restauré, export, serveur stoppé) : ses états deviennent
 # « inconnu » et ses alertes « non confirmées ». 0 = jamais.

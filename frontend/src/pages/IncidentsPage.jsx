@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useWindowStore, windowDays } from "../store/ui";
+import { useWindowStore, windowDays, windowLabel } from "../store/ui";
 
 import ItopIncidentDrawer from "../components/domain/ItopIncidentDrawer";
 import Panel from "../components/ui/Panel";
@@ -10,14 +10,15 @@ import { Badge, SeverityBadge } from "../components/ui/Badge";
 import { FilterSelect, Notice, SearchField, Tabs, Toolbar } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
-import { dateTime, duration, num, pct } from "../lib/format";
+import Term from "../components/ui/Term";
+import { pluralS, dateTime, duration, num, pct, MISSING } from "../lib/format";
 import { ITOP_STATUS, itopStatusMeta, slaStatusMeta } from "../lib/itop";
 import { SEVERITIES, severityMeta } from "../lib/vocabulary";
 import {
+  useIncidentKpis,
   useItopIncidentHistory,
   useItopIncidents,
   useLiveTrend,
-  useSlaIncidents,
 } from "../hooks/queries";
 import { scopeLabel, useScopeStore } from "../store/scope";
 
@@ -29,8 +30,9 @@ import { scopeLabel, useScopeStore } from "../store/scope";
  * localité ; la colonne « Alertes » dit combien de signaux techniques des
  * outils l'accompagnent, et la fiche les détaille.
  *
- * Deux onglets : « En cours » (instantané) et « Historique » (tickets
- * ouverts sur la période, clos ou non, lus chez iTop). Les deux sont
+ * Trois onglets : « En cours » (instantané), « Sans équipement » (la file
+ * des tickets sans CI exploitable, à rattacher — AM-19) et « Historique »
+ * (tickets ouverts sur la période, clos ou non, lus chez iTop). Tous sont
  * paginés côté serveur ; les compteurs portent sur l'ensemble filtré.
  *
  * Filtres et page dans l'URL (partage d'une file, F5), périmètre dans la
@@ -38,6 +40,15 @@ import { scopeLabel, useScopeStore } from "../store/scope";
  */
 const PAGE_SIZE = 50;
 const CLOSED = ["resolved", "closed", "rejected"];
+
+// Cycle harmonisé (AM-20), calculé par le backend (incident_service.STAGES).
+const STAGE_COLORS = {
+  new: "var(--sev-high)",
+  assigned: "var(--accent-ink)",
+  in_progress: "var(--sev-medium)",
+};
+const VIEW_OF_PARAM = { historique: "history", "sans-equipement": "unlocated" };
+const PARAM_OF_VIEW = { history: "historique", unlocated: "sans-equipement" };
 
 /**
  * Barres horizontales d'une répartition. `part` (facultatif) colore la part
@@ -110,13 +121,18 @@ export default function IncidentsPage() {
   const [params, setParams] = useSearchParams();
   const scope = useScopeStore();
   const selected = params.get("id");
-  const view = params.get("vue") === "historique" ? "history" : "open";
+  const view = VIEW_OF_PARAM[params.get("vue")] ?? "open";
+  // « En cours » et « Sans équipement » lisent la même file iTop ouverte.
+  const live = view !== "history";
   const page = Math.max(1, Number(params.get("page")) || 1);
   // Historique : période globale de la barre unique (INC-28), en jours.
-  const days = windowDays(useWindowStore((s) => s.hours));
+  const hours = useWindowStore((s) => s.hours);
+  const days = windowDays(hours);
+  // Les tickets iTop se comptent au jour près : 6 h se lit sur 24 h.
+  const span = hours < 24 ? "24 h" : windowLabel(hours);
   // AM-20 : temps moyen par étape du circuit, sur l'historique iTop de la
-  // période (mêmes tickets que l'écran SLA).
-  const stages = useSlaIncidents({ days }).data?.totals;
+  // période (journal des statuts iTop quand il est lisible).
+  const stageTimes = useIncidentKpis({ days }).data?.stage_times;
 
   const setParam = (key, value) => {
     const next = new URLSearchParams(params);
@@ -139,14 +155,16 @@ export default function IncidentsPage() {
 
   const offset = (page - 1) * PAGE_SIZE;
   const query = useItopIncidents(
-    view === "open" ? { ...filters, offset, limit: PAGE_SIZE } : { ...filters, limit: 1 },
+    live
+      ? { ...filters, offset, limit: PAGE_SIZE, ...(view === "unlocated" ? { unlocated: true } : {}) }
+      : { ...filters, limit: 1 },
   );
   const data = query.data;
   const trend = useLiveTrend();
   const history = useItopIncidentHistory(
     view === "history" ? { ...filters, days, offset, limit: PAGE_SIZE } : null,
   );
-  const listQuery = view === "open" ? query : history;
+  const listQuery = live ? query : history;
   const listTotal = listQuery.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(listTotal / PAGE_SIZE));
 
@@ -203,11 +221,16 @@ export default function IncidentsPage() {
     },
     {
       key: "sla",
-      header: "SLA",
+      header: <Term name="SLA" />,
       width: 112,
       render: (row) => {
         const meta = slaStatusMeta(row.sla?.ttr_status);
-        return <Badge color={meta.color}>{meta.label}</Badge>;
+        // INC-38 : « Non évaluable » dit pourquoi (iTop périmé, sans objectif).
+        return (
+          <span title={row.sla?.sla_reason ?? meta.hint}>
+            <Badge color={meta.color}>{meta.label}</Badge>
+          </span>
+        );
       },
     },
     {
@@ -268,30 +291,29 @@ export default function IncidentsPage() {
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <Stat
+        <Stat query={query}
           sources="incidents"
           label="Incidents ouverts"
-          value={num(data?.total)}
+          value={data && !data.itop_collected_at ? MISSING.sourceDown : num(data?.total)}
           spark={trend.data?.incidents}
           invertDelta
-          help="Tickets iTop non résolus et non clos. La courbe montre leur nombre sur les dernières 24 h."
         />
-        <Stat
+        <Stat query={query}
           label="Critiques"
-          value={num(data?.by_severity?.critical)}
+          value={data && !data.itop_collected_at ? MISSING.sourceDown : num(data?.by_severity?.critical)}
           color={data?.by_severity?.critical ? "var(--sev-critical)" : undefined}
         />
-        <Stat
-          label="Haute priorité"
+        <Stat query={query}
+          label="Majeurs"
           value={num(data?.by_severity?.high)}
           color={data?.by_severity?.high ? "var(--sev-high)" : undefined}
         />
-        <Stat
+        <Stat query={query}
           label="Non affectés"
           value={num(data?.unassigned)}
           color={data?.unassigned ? "var(--sev-high)" : undefined}
         />
-        <Stat
+        <Stat query={query}
           label="SLA dépassé"
           // INC-38 : pas de « hors délai » affirmé sur des données iTop
           // périmées ou sans objectif de délai.
@@ -308,11 +330,11 @@ export default function IncidentsPage() {
               ? data.itop_stale
                 ? "iTop indisponible : délais non vérifiables"
                 : "aucun ticket avec objectif de délai"
-              : data && `sur ${num(data.sla_evaluated)} ticket(s) avec objectif`
+              : data && `sur ${num(data.sla_evaluated)} ticket${pluralS(data.sla_evaluated)} avec objectif`
           }
-          help="Tickets ouverts dont le délai de résolution (TTR) est déjà dépassé, parmi ceux qui ont un objectif de délai. Non évaluable si iTop ne répond pas."
         />
-        <Stat
+        <Stat query={query}
+          to="/incidents?vue=sans-equipement"
           label="Rattachés à un équipement"
           value={pct(data?.attachment_rate_pct, 0)}
           target="≥ 95 %"
@@ -325,8 +347,7 @@ export default function IncidentsPage() {
                   ? "var(--sev-medium)"
                   : "var(--sev-critical)"
           }
-          hint={data && `${num(data.network_unlocated)} ticket(s) sans équipement`}
-          help="Part des tickets iTop ouverts liés à un équipement (CI iTop, ou équipement cité dans le titre). Un ticket non rattaché ne peut être placé ni sur la carte, ni dans une région."
+          hint={data && `${num(data.network_unlocated)} ticket${pluralS(data.network_unlocated)} sans équipement · voir la file`}
         />
       </div>
 
@@ -335,7 +356,7 @@ export default function IncidentsPage() {
           concerné (CI lié, ou équipement cité dans le titre). */}
       {view === "open" && data && (
         <div className="grid grid-cols-12 gap-2 items-start">
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Ancienneté des tickets ouverts"
             subtitle="en rouge : déjà hors délai (SLA)"
             className="col-span-12 lg:col-span-6"
@@ -351,43 +372,36 @@ export default function IncidentsPage() {
               partLabel="hors délai"
             />
           </Panel>
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Circuit de traitement"
-            subtitle={
-              stages && (stages.mtto_minutes != null || stages.mttr_minutes != null)
-                ? `Nouveau → Affecté : ${duration(stages.mtto_minutes)} en moyenne · Affecté → Résolu : ${duration(
-                    stages.mttr_minutes != null && stages.mtto_minutes != null
-                      ? Math.max(0, stages.mttr_minutes - stages.mtto_minutes)
-                      : null,
-                  )} · clic pour filtrer`
-                : "où en sont les tickets · clic pour filtrer"
-            }
+            subtitle="Nouveau → Affecté → En cours → Résolu · tickets ouverts par étape · clic pour filtrer"
             className="col-span-12 lg:col-span-6"
           >
             <Bars
-              rows={(data.by_status ?? []).map((row) => ({
-                key: row.status,
-                label: itopStatusMeta(row.status).label,
+              rows={(data.by_stage ?? []).map((row) => ({
+                key: row.stage,
+                label: row.label,
                 count: row.count,
-                color: itopStatusMeta(row.status).color,
+                color: STAGE_COLORS[row.stage],
               }))}
               selected={params.get("status")}
-              onSelect={(status) => setParam("status", status)}
+              onSelect={(stage) => setParam("status", stage)}
             />
+            <StageTimes times={stageTimes} span={span} />
           </Panel>
         </div>
       )}
 
-      {view === "open" && data?.scoped && (
+      {live && data?.scoped && view === "open" && (
         <Notice tone="info">
-          <strong>{num(data.total)}</strong> incident(s) dans ce périmètre, sur{" "}
+          <strong>{num(data.total)}</strong> incident{pluralS(data.total)} dans ce périmètre, sur{" "}
           <strong>{num(data.network_total)}</strong> tickets ouverts dans iTop.{" "}
           {data.network_unlocated > 0 && (
             <>
-              <strong>{num(data.network_unlocated)}</strong> ticket(s) ne sont liés à aucun
-              équipement : ils ne peuvent pas être placés sur la carte, et ne sont visibles
-              qu'avec « Tout le réseau ». Pour les corriger, liez le ticket à son équipement
-              (CI) dans iTop.
+              <strong>{num(data.network_unlocated)}</strong> ticket{pluralS(data.network_unlocated)} sans équipement
+              lié : impossible à placer sur la carte, visible seulement avec « Tout le
+              réseau ». Pour corriger, liez le ticket à son équipement
+              (CI) dans iTop, ou rattachez-le depuis l&apos;onglet « Sans équipement ».
             </>
           )}
         </Notice>
@@ -395,13 +409,13 @@ export default function IncidentsPage() {
 
       {view === "open" && data && (
         <div className="grid grid-cols-12 gap-2 items-start">
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Tickets iTop par région"
             // INC-11 : les parts régionales sont calculées sur les tickets
             // LOCALISABLES ; les non localisés sont comptés à part.
             subtitle={`% sur ${num(data.network_located)} tickets localisables · ${num(
               data.network_unlocated,
-            )} non localisé(s) · clic pour filtrer`}
+            )} non localisé${pluralS(data.network_unlocated)} · clic pour filtrer`}
             className="col-span-12 lg:col-span-6"
           >
             <ul className="space-y-1">
@@ -434,9 +448,7 @@ export default function IncidentsPage() {
                         </span>
                         <span className="num">{num(row.count)}</span>
                         <span className="num" style={{ width: 44, textAlign: "right", color: "var(--ink-3)" }}>
-                          {unknown || !data.network_located
-                            ? ""
-                            : pct((100 * row.count) / data.network_located, 0)}
+                          {row.share_pct == null ? "" : pct(row.share_pct, 0)}
                         </span>
                       </div>
                     </button>
@@ -445,7 +457,7 @@ export default function IncidentsPage() {
               })}
             </ul>
           </Panel>
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Par organisation"
             subtitle={data.scoped ? "tickets du périmètre" : "tous les tickets ouverts"}
             className="col-span-12 lg:col-span-6"
@@ -470,13 +482,13 @@ export default function IncidentsPage() {
         </div>
       )}
 
-      <Panel title="Incidents iTop" flush>
+      <Panel scope={{ period: view === "history" ? "window" : "live" }} title="Incidents iTop" flush>
         <div className="px-2 pt-1">
           <Tabs
             value={view}
             onChange={(value) => {
               const next = new URLSearchParams(params);
-              if (value === "history") next.set("vue", "historique");
+              if (PARAM_OF_VIEW[value]) next.set("vue", PARAM_OF_VIEW[value]);
               else next.delete("vue");
               next.delete("page");
               next.delete("status");
@@ -484,6 +496,8 @@ export default function IncidentsPage() {
             }}
             tabs={[
               { value: "open", label: "En cours", count: view === "open" ? data?.total : undefined },
+              // AM-19 : la file des tickets à rattacher, toujours comptée.
+              { value: "unlocated", label: "Sans équipement", count: data?.network_unlocated },
               {
                 value: "history",
                 label: "Historique",
@@ -499,18 +513,20 @@ export default function IncidentsPage() {
                 <span className="num" style={{ color: "var(--ink-2)" }}>
                   {num(listTotal)}
                 </span>{" "}
-                {view === "open" ? "incident(s) ouvert(s)" : `ticket(s) ouverts sur ${days} jours`}
+                {live
+                  ? `incident${pluralS(listTotal)} ouvert${pluralS(listTotal)}${view === "unlocated" ? " sans équipement" : ""}`
+                  : `ticket${pluralS(listTotal)} ouvert${pluralS(listTotal)} sur ${span}`}
                 {view === "history" && history.data && (
                   <>
                     {" · "}
-                    <span className="num">{num(history.data.resolved)}</span> résolu(s) ·{" "}
+                    <span className="num">{num(history.data.resolved)}</span> résolu{pluralS(history.data.resolved)} ·{" "}
                     <span
                       className="num"
                       style={{ color: history.data.sla_breached ? "var(--sev-critical)" : undefined }}
                     >
                       {num(history.data.sla_breached)}
                     </span>{" "}
-                    SLA dépassé(s)
+                    SLA dépassé{pluralS(history.data.sla_breached)}
                   </>
                 )}
               </span>
@@ -552,22 +568,28 @@ export default function IncidentsPage() {
             skeleton={<SkeletonRows rows={10} columns={8} />}
             empty={(d) => !d?.incidents?.length}
             emptyMessage={
-              view === "open"
-                ? "Aucun incident iTop ouvert dans ce périmètre"
-                : "Aucun ticket iTop sur la période dans ce périmètre"
+              view === "unlocated"
+                ? "Tous les tickets ouverts sont rattachés à un équipement"
+                : view === "open"
+                  ? "Aucun incident iTop ouvert dans ce périmètre"
+                  : "Aucun ticket iTop sur la période dans ce périmètre"
             }
-            emptyHint="Les alertes des outils de supervision sont dans l'écran « Alertes outils »."
+            emptyHint={
+              view === "unlocated"
+                ? undefined
+                : "Les alertes des outils de supervision sont dans l'écran « Alertes outils »."
+            }
           >
             {(d) => (
               <DataTable
-                columns={view === "open" ? columns : historyColumns}
+                columns={live ? columns : historyColumns}
                 rows={d.incidents}
                 rowKey={(row) => row.key}
                 selectedKey={selected}
                 // Seuls les tickets encore ouverts ont une fiche : elle lit
                 // l'instantané, qui ne contient pas les tickets clos.
                 onRowClick={(row) =>
-                  view === "open" || !CLOSED.includes(row.status)
+                  live || !CLOSED.includes(row.status)
                     ? setParam("id", row.key)
                     : undefined
                 }
@@ -581,7 +603,7 @@ export default function IncidentsPage() {
           total={listTotal}
           pageSize={PAGE_SIZE}
           onChange={(next) => setParam("page", next > 1 ? String(next) : null)}
-          label={view === "open" ? "incidents" : "tickets"}
+          label={live ? "incidents" : "tickets"}
         />
       </Panel>
 
@@ -590,6 +612,33 @@ export default function IncidentsPage() {
         open={Boolean(selected)}
         onClose={() => setParam("id", null)}
       />
+    </div>
+  );
+}
+
+/**
+ * Temps moyen passé dans chaque étape (AM-20), sur les tickets ouverts sur
+ * la période. La base du calcul est dite : journal des statuts iTop, ou
+ * repli sur les dates d'affectation et de résolution.
+ */
+function StageTimes({ times, span }) {
+  if (!times) return null;
+  return (
+    <div className="mt-2 pt-2 border-t text-[12px]" style={{ borderColor: "var(--border)" }}>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {times.stages.map((stage) => (
+          <span key={stage.stage}>
+            <span style={{ color: "var(--ink-3)" }}>{stage.label} : </span>
+            <span className="num font-semibold">
+              {stage.mean_minutes == null ? MISSING.notEvaluable : duration(stage.mean_minutes)}
+            </span>
+            <span style={{ color: "var(--ink-3)" }}> en moyenne ({num(stage.tickets)} ticket{pluralS(stage.tickets)})</span>
+          </span>
+        ))}
+      </div>
+      <p className="mt-1" style={{ color: "var(--ink-3)" }}>
+        {span} · base : {times.basis_label}
+      </p>
     </div>
   );
 }

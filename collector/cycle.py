@@ -26,10 +26,11 @@ import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from integrations.base import SourceClient
+from integrations.base import SourceClient, _safe_error
 from integrations.models import Alert, Node, ToolHealth, ToolSnapshot
 
 from . import config, downtime, history, identity, retention, tool_health
+from .curate import curate
 from .merge import MergedNode, attach_alerts, merge_nodes
 from .operations import active_maintenance_keys, link_operations
 from .rollup import export_accumulator, observe, rollup_key
@@ -60,6 +61,8 @@ def _cached_nodes(payload: dict | None) -> tuple[list[Node], str | None]:
             record = dict(record)
             record["groups"] = tuple(record.get("groups") or ())
             record["observed_at"] = datetime.fromisoformat(record["observed_at"])
+            if record.get("measured_at"):
+                record["measured_at"] = datetime.fromisoformat(record["measured_at"])
             record["stale"] = True
             nodes.append(Node(**record))
         except (KeyError, TypeError, ValueError):
@@ -230,6 +233,12 @@ async def _frozen_since(name: str, client) -> datetime | None:
     return horizon
 
 
+OPERATIONS_LABEL = {
+    "maintenance": "maintenances non lues",
+    "work_orders": "interventions non lues",
+}
+
+
 async def poll_tool(name: str, client) -> ToolSnapshot:
     """Interroge un outil. Ne lève jamais.
 
@@ -263,20 +272,25 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
         if getattr(type(client), method) is not getattr(SourceClient, method)
     }
     results = await asyncio.gather(nodes_task, alerts_task, return_exceptions=True)
+    notes: list[str] = []
+    latest_read = latest_task is not None
     operations: dict[str, tuple | None] = {"maintenance": None, "work_orders": None}
     for label, task in operations_tasks.items():
         try:
             operations[label] = tuple(await task)
         except Exception as exc:  # noqa: BLE001 — l'inventaire et les alertes
             # ne dépendent pas des maintenances : leur échec reste local.
-            logger.warning("%s : %s indisponibles — %s", name, label, exc)
+            logger.warning("%s : %s indisponibles — %s", name, label, _safe_error(exc))
+            notes.append(f"{OPERATIONS_LABEL[label]} : {_safe_error(exc)}")
     latest: dict = {}
     if latest_task is not None:
         try:
             latest = await latest_task
         except Exception as exc:  # noqa: BLE001 — mesures d'appoint : leur
             # échec ne doit marquer ni l'inventaire ni les alertes en défaut.
-            logger.warning("%s : dernières valeurs indisponibles — %s", name, exc)
+            logger.warning("%s : dernières valeurs indisponibles — %s", name, _safe_error(exc))
+            notes.append(f"mesures non lues : {_safe_error(exc)}")
+            latest_read = False
 
     nodes: list[Node] = []
     alerts: list[Alert] = []
@@ -286,8 +300,9 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
 
     for label, result in zip(("inventaire", "alertes"), results):
         if isinstance(result, BaseException):
-            logger.warning("%s : échec de la collecte des %s — %s", name, label, result)
-            errors.append(f"{label} : {result}")
+            message = _safe_error(result)
+            logger.warning("%s : échec de la collecte des %s — %s", name, label, message)
+            errors.append(f"{label} : {message}")
             if label == "inventaire":
                 nodes_complete = False
             else:
@@ -300,6 +315,11 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
             alerts = list(result)
 
     warnings = getattr(client, "collection_warnings", ())
+    if warnings and nodes_complete and not nodes:
+        # Réponse vide ET anormale (droits retirés, inventaire non servi) : ce
+        # n'est pas un parc de zéro équipement. La dernière collecte est
+        # conservée, marquée périmée : l'état devient inconnu, rien ne disparaît.
+        nodes_complete = False
     errors.extend(f"collecte partielle : {warning}" for warning in warnings)
     if errors:
         # L'outil a répondu au contrôle de santé mais pas à la donnée : c'est
@@ -311,6 +331,7 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
             latency_ms=health.latency_ms,
             version=health.version,
             error="; ".join(errors),
+            partial=nodes_complete or alerts_complete,
         )
 
     data_until = await _frozen_since(name, client)
@@ -325,6 +346,13 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
         # Des mesures d'une source arrêtée ne sont pas des mesures actuelles.
         latest = {}
 
+    health = replace(
+        health,
+        notes=tuple(notes),
+        nodes=len(nodes) if nodes_complete else None,
+        alerts=len(alerts) if alerts_complete else None,
+        metrics=sum(len(values) for values in latest.values()) if latest_read else None,
+    )
     logger.info(
         "%s : %d équipement(s), %d alerte(s) active(s)", name, len(nodes), len(alerts)
     )
@@ -485,6 +513,21 @@ async def run_cycle(
             else:
                 destination.extend(await _cached_records(store, name, collection))
 
+    for name, health in healths.items():
+        fields: dict = {}
+        stream = source_data_status[name]["nodes"]
+        if stream.get("collected_at") and not stream.get("stale"):
+            fields["last_success_at"] = stream["collected_at"]
+        problem = health.error or "; ".join(health.notes)
+        if problem:
+            fields["last_error"] = problem[:500]
+            fields["last_error_at"] = health.checked_at
+        if fields:
+            try:
+                await store.write_tool_log(name, **fields)
+            except Exception:  # noqa: BLE001 — jamais bloquant
+                logger.exception("%s : journal de l'outil non écrit", name)
+
     has_source_snapshot = any(
         stream.get("collected_at")
         for streams in source_data_status.values()
@@ -504,6 +547,7 @@ async def run_cycle(
         }
 
     merged, report = merge_nodes(all_nodes)
+    merged, cleanup = curate(merged)
     # Avant tout rattachement (alertes, maintenances, historique) : tous
     # doivent porter l'identifiant stable de l'équipement.
     identified = True
@@ -541,6 +585,7 @@ async def run_cycle(
         tools_failed=tools_failed,
     )
     meta["itsm_tickets"] = len(itsm_tickets)
+    meta["cleanup"] = cleanup
     meta["source_data"] = source_data_status
     meta["merge"] = {
         "raw": report.total_raw,

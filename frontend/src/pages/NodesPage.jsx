@@ -9,7 +9,7 @@ import { PageHeader } from "../components/layout/TopBar";
 import { Pagination } from "../components/ui/Table";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { NODE_STATES, TOOL_LABEL, nodeStateMeta, toolLabel } from "../lib/vocabulary";
-import { num } from "../lib/format";
+import { num, MISSING } from "../lib/format";
 import { useNodes, useOverview } from "../hooks/queries";
 
 /**
@@ -97,14 +97,14 @@ export default function NodesPage() {
             Parc total
           </div>
           <div className="num font-semibold" style={{ fontSize: 20 }}>
-            {num(counts?.total, "—")}
+            {num(counts?.total, MISSING.noData)}
           </div>
         </button>
 
         {NODE_STATES.map((state) => {
           const meta = nodeStateMeta(state);
           const active = activeState === state;
-          const value = counts?.[state] ?? 0;
+          const value = counts ? counts[state] ?? 0 : null;
           return (
             <button
               key={state}
@@ -130,14 +130,14 @@ export default function NodesPage() {
                 className="num font-semibold"
                 style={{ fontSize: 20, color: value ? meta.color : "var(--ink-3)" }}
               >
-                {num(value, "0")}
+                {num(value)}
               </div>
             </button>
           );
         })}
       </div>
 
-      <Panel title="Inventaire" flush>
+      <Panel scope={{ period: "live" }} title="Inventaire" flush>
         <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={

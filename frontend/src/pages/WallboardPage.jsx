@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Maximize2, Volume2, VolumeX, X } from "lucide-react";
 
 import { Badge, SeverityBadge } from "../components/ui/Badge";
-import { ageFrom, ellipsis, num, availabilityPct } from "../lib/format";
+import { pluralS, ageFrom, ellipsis, num, availabilityPct, MISSING } from "../lib/format";
 import { helpFor } from "../lib/glossary";
 import { slaStatusMeta } from "../lib/itop";
 import { fleetColor, severityMeta } from "../lib/vocabulary";
@@ -35,8 +35,8 @@ const ROWS = 12;
 // panne, disponibilité — pour qu'un mur sans opérateur montre tout.
 const MAP_VIEWS = [
   { metric: "incidents", label: "Carte des incidents" },
-  { metric: "down", label: "Carte des équipements en panne" },
-  { metric: "availability", label: "Carte de la disponibilité" },
+  { metric: "down", label: "Carte des équipements hors service" },
+  { metric: "availability", label: "Carte du parc en service" },
 ];
 const ROTATION_MS = 30_000;
 
@@ -160,7 +160,7 @@ export default function WallboardPage() {
   // Sans incidents lisibles, leur carte serait verte partout : retirée.
   const views = unknown ? MAP_VIEWS.filter((item) => item.metric !== "incidents") : MAP_VIEWS;
   const view = tick % views.length;
-  const count = (value) => (unknown ? "—" : num(value, "0"));
+  const count = (value) => (unknown ? MISSING.sourceDown : num(value, "0"));
   const regions = (d?.network_by_region ?? []).slice(0, 14);
   // Échelle des barres sur les seules régions connues : les tickets sans
   // localité, souvent majoritaires, écraseraient toutes les autres barres.
@@ -195,8 +195,9 @@ export default function WallboardPage() {
         <HeadlineKpi label="Incidents ouverts" value={count(d?.total)} />
         <HeadlineKpi
           label="SLA dépassé"
-          value={count(d?.sla_breached)}
-          color={unknown ? undefined : d?.sla_breached ? "var(--sev-critical)" : "var(--state-up)"}
+          // INC-38 : sans données iTop à jour, aucun dépassement n'est affirmé.
+          value={!unknown && d?.sla_evaluable === false ? MISSING.notEvaluable : count(d?.sla_breached)}
+          color={unknown || d?.sla_evaluable === false ? undefined : d?.sla_breached ? "var(--sev-critical)" : "var(--state-up)"}
         />
         <HeadlineKpi
           label="Non affectés"
@@ -366,7 +367,7 @@ export default function WallboardPage() {
               className="px-3 py-1.5 border-t text-[13px]"
               style={{ borderColor: "var(--border)", color: "var(--ink-3)" }}
             >
-              + {num(d.total - d.incidents.length)} autre(s) incident(s) ouvert(s)
+              + {num(d.total - d.incidents.length)} autre{pluralS(d.total - d.incidents.length)} incident{pluralS(d.total - d.incidents.length)} ouvert{pluralS(d.total - d.incidents.length)}
             </footer>
           )}
         </div>

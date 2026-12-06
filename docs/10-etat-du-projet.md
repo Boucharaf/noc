@@ -1,6 +1,6 @@
 # 10. État du projet
 
-> État au **24 novembre 2026**. À tenir à jour à chaque évolution notable :
+> État au **26 novembre 2026**. À tenir à jour à chaque évolution notable :
 > c'est le premier document qu'une équipe qui reprend le projet doit lire pour
 > ne pas tomber dans les mêmes pièges.
 
@@ -8,7 +8,7 @@
 
 | Fonction | Vérification |
 |---|---|
-| **Suite backend** : connecteurs, fusion, cycle de collecte, agrégats journaliers, indicateurs, SLA et incidents iTop, limitation de débit, rapport mensuel | 275 tests réussis (24 novembre 2026) |
+| **Suite backend** : connecteurs, fusion, cycle de collecte, agrégats journaliers, indicateurs, SLA et incidents iTop, limitation de débit, rapport mensuel | 397 tests réussis (26 novembre 2026) |
 | **Qualité des données** : normalisation, fusion, erreurs de source et couverture de collecte ; les erreurs d'historique ne sont pas converties en séries vides | Tests `test_data_quality.py` |
 | **Disponibilité** : les maintenances planifiées sont exclues du dénominateur ; un état inconnu ou muet n'est pas compté disponible | Tests des services temps réel et des agrégats journaliers |
 | **Sessions** : rotation atomique, doublon concurrent, rejeu et révocations | Tests unitaires et vérification des scripts Lua sur un Redis temporaire réel |
@@ -22,7 +22,7 @@
 | **Recette locale des connecteurs** (dump NetXMS, Zabbix de laboratoire, iTop de test, export Centreon) | `python -m collector.probe`, 29 octobre 2026 — chapitre 9 |
 | **Journal historique** : périodes d'état et alertes, outil muet sans effet, trou d'observation jamais compté disponible, bilan journalier recalculé, échec d'écriture sans effet sur le cycle | `test_history.py` ; essai de bout en bout sur PostgreSQL 18 |
 | **Sauvegarde** : quotidienne, restaurée à blanc, copie hors serveur vérifiée, pannes (base injoignable, fichier corrompu, partage démonté) | Exécutée dans son conteneur sur la base locale, restauration complète comprise |
-| **Acquittements** : premier acquittement, changements d'une alerte, MTTA sur 30 jours alertes closes comprises | `test_history.py` ; essai sur PostgreSQL 16 |
+| **Acquittements** : premier acquittement, changements d'une alerte, MTTA sur la période choisie, alertes closes comprises | `test_history.py` ; essai sur PostgreSQL 16 |
 | **Identité stable** : renommage, adresse, outil ajouté ou retiré, hôte recréé, réunion, séparation, base indisponible | `test_identity.py` ; copie de la base locale : 1 367 équipements et 152 765 pannes inchangés |
 | **Santé des outils, rapports figés, conservation** | `test_retention_and_archive.py` ; copie de la base locale (refus de modification, purge, sauvegarde). Écrans non vérifiés dans un navigateur |
 | **Export du journal Centreon** : rejeu des états HARD, acquittements, adresse IP, rejet d'un fichier d'une autre forme | `test_centreon_logs.py` |
@@ -31,6 +31,133 @@
 
 Ces contrôles sont des tests automatisés ciblés, pas une recette de bout en
 bout sur les outils de production de l'agence.
+
+## Règles de données (25 novembre 2026)
+
+Verrouillées par `backend/tests/test_data_rules.py` :
+
+- **Fraîcheur** : en intervalles RÉELS de contrôle (Zabbix `delay`, Nagios `check_interval`, sinon
+  `DEFAULT_CHECK_INTERVAL_S`). Plus de 2 : orange et état inconnu ; plus de 5 : rouge.
+- **Formules** : `integrations/formulas.py`, seule définition. Disponibilité : journal partout.
+- **Répond mais porte une alerte moyenne ou plus** : perturbé, plus normal. Le « parc en
+  service » instantané baisse d'autant ; la disponibilité dans le temps ne change pas.
+- **Source** : un état unique, calculé par `interop_service.source_state`. Dernier succès
+  et dernière erreur conservés sans expiration (`noc:toollog:*`).
+- **Source jamais lue** : « indisponible », jamais 0.
+- **Audit** : déconnexions, accès refusés, sessions rejouées, rapports téléchargés,
+  essais et abonnements de notification.
+
+- **Référentiel affiché** (`collector/curate.py`) : une écriture par site et par province,
+  sites de test masqués (`SITE_TEST_NAMES`), type déduit du nom s'il n'est pas déclaré.
+  Les bilans journaliers (`kpi_daily`) antérieurs restent sous l'ancienne écriture du site.
+
+- **Référentiel des 29 KPI** (`backend/app/services/kpi_catalog.py`, écran *Référentiel KPI*,
+  `GET /api/kpi/catalog`) : fiche complète, valeur, ou donnée manquante, source et prérequis.
+  Non calculables aujourd'hui : KPI-04 (MTTD), KPI-23 (paquets par interface), KPI-25 (énergie).
+
+- **Connexion** : verrouillage progressif (15 min, doublé à chaque récidive sur 24 h,
+  plafond `LOGIN_LOCK_MAX_SECONDS`), verrous journalisés (`auth.locked`), compteurs par poste
+  reconnu : un tiers ne bloque pas le titulaire sur son poste. Avis par courriel après une
+  réinitialisation. `test_auth_hardening.py` vérifie qu'aucune route `/api/` n'est ouverte
+  sans le vouloir.
+- **États vides et chargement** : plus aucun « — » affiché. Chaque absence a un libellé
+  (`MISSING` dans `lib/format.js` : aucune donnée reçue, source indisponible, historique en
+  construction, équipement non supervisé, non évaluable, aucune alerte sur la période, non
+  renseigné). Les tuiles affichent un squelette pendant le premier chargement
+  (`<Stat query={…}>`). Si une actualisation échoue, la dernière donnée reste affichée, datée.
+- **Accessibilité** : « ? » d'aide atteignable au clavier (`HelpTip`), en-têtes triables et
+  lignes cliquables au clavier, onglets de connexion conformes au motif WAI-ARIA (flèches,
+  `aria-controls`, `tabpanel`), libellés accessibles sur les boutons à icône seule.
+- **Tickets iTop** (25 novembre 2026) :
+  - rattachement ticket → équipement par une seule règle (`geo_service.locate_ticket`) pour
+    la file, la fiche, l'historique et les SLA : CI liés dans iTop (tous, plus seulement le
+    premier), puis rattachement saisi dans le NOC, puis équipement cité dans le titre ;
+  - file « Sans équipement » (écran Incidents) ; rattachement manuel par le Chef NOC et les
+    techniciens (`POST/DELETE /api/incidents/links`, table `ops_ticket_link`, **migration
+    0014**), refusé si iTop lie déjà un CI ; chaque pose ou retrait journalisé
+    (`incident.ci_linked` / `incident.ci_unlinked`), historique dans la fiche. iTop n'est
+    pas modifié ;
+  - CMDB : classes de CI supplémentaires par `ITOP_CI_CLASSES` ; une classe sans adresse
+    d'administration garde sa localisation ;
+  - cycle harmonisé Nouveau → Affecté → En cours → Résolu ; temps moyen par étape lu dans le
+    journal des statuts iTop (`CMDBChangeOpSetAttributeScalar`), sinon sur les dates
+    d'affectation et de résolution (base affichée) ;
+  - SLA : sur des données iTop périmées, plus aucun ticket « dépassé » ni « dans les
+    délais » : « Non évaluable » avec la raison, partout (file, fiche, tickets en danger,
+    bandeau, mur). Sans objectif : « Non évaluable », raison donnée ;
+  - lectures iTop à la demande plafonnées à `ITOP_LIVE_TIMEOUT_S` (45 s) côté serveur, 55 s
+    côté navigateur : message « iTop n'a pas répondu en 45 s » au lieu d'un chargement
+    sans fin.
+- **Test de protection des routes** : avec FastAPI 0.165, `app.routes` ne liste plus les
+  routes mais les routeurs inclus ; le contrôle « aucune route `/api/` ouverte » passait à
+  vide. Il parcourt désormais les routes réelles et échoue s'il en trouve moins de 50.
+- **Aides contextuelles** : une seule source, `lib/glossary.js` (indicateurs et lexique :
+  MTTD, MTTA, MTTR, MTBF, SLA, TTO, TTR, CI, CMDB, non supervisé, ports libres compris,
+  perturbé). Chaque « ? » donne définition, calcul, source, période (réelle : période choisie,
+  mois sélectionné, 30 j…) et heure de mise à jour des données. Termes soulignés dans les
+  en-têtes (`<Term>`), lexique complet dans la Légende. Doublons retirés : « Alertes ouvertes »
+  fusionné dans « Alertes en cours » (salle de supervision), tuile « Équipements hors service »
+  retirée du bloc Réseau de la console, vocabulaire de la Légende lu dans le glossaire.
+
+Limite : l'API NetXMS et NSP ne donnent pas de date de mesure par équipement, l'état de
+l'outil y est repris tel quel.
+
+## Filtres, territoire, inventaire, performance (26 novembre 2026)
+
+Remarques INC-06 à INC-10, INC-15, INC-18, INC-20, INC-22, INC-23, INC-27 à
+INC-35, AM-13 à AM-18, AM-30 à AM-32, AM-36, KPI-15, KPI-19 à KPI-25. Détail
+des règles : chapitre 11.
+
+- **Barre de filtres unique** : région, province, site, organisation, type,
+  période (6 h à 12 mois) pour tous les écrans. Site avec recherche, groupé par
+  région ; pastille « périmètre · période » sur chaque bloc des écrans filtrés ;
+  plus aucun bloc à période propre ni fixée en dur (historique de
+  disponibilité, bande d'état, réseau de la console, SLA du territoire). Une
+  nouvelle connexion repart de « Tout le réseau » ; le dernier périmètre se
+  reprend par un bouton. Badges du menu « périmètre / réseau » pour tout filtre.
+- **MTTA** sur la période de la barre (`/overview?mtta_days=`, KPI-05).
+- **Carte** : une règle de couleur (`zoneMeta`), pire état d'abord, jamais les
+  tickets iTop ; zéro neutre en mode volume ; légende des états au niveau du
+  site ; points proches regroupés, couleur du pire membre.
+- **Fiche site** : état général, effectifs, disponibilité, alertes, incidents ;
+  énergie, température, PTP et contacts affichés « Non disponible » avec la
+  raison.
+- **Inventaire** : type (Hôte, Équipement réseau, Serveur, Machine
+  virtuelle), rôle et modèle en trois champs ; libellés libres d'iTop et
+  familles de modèles reconnus ; le filtre Type propose ces catégories. Sur le
+  parc local : 0 valeur non reconnue, 1 045 équipements sans type (aucune
+  source n'en publie).
+- **Performance** : seuils configurables par classe de liaison
+  (`THRESHOLD_*`, publiés par `/overview`), latence p95, gigue et utilisation
+  de la bande passante (onglets, courbes, classement), débit entrant / sortant
+  superposés, capacité utilisée à côté de la capacité installée, top des liens
+  dégradés (`/network/links`), « Historique en construction » distingué de
+  « Mesure non publiée », tuiles qui ouvrent l'écran sur leur mesure.
+- **Tests dépendants de l'environnement** corrigés : la date d'acquittement
+  suit `COLLECT_INTERVAL_S` ; le territoire ne lit plus le Redis réel d'une
+  pile en marche.
+
+Restent à valider : les seuils de performance, en particulier ceux des
+classes faisceau hertzien et VSAT (points de départ), par les responsables
+techniques. Non vérifié dans un navigateur : regroupement de la carte,
+couronne des équipements d'un site, écran Performance avec des outils
+joignables (ils étaient injoignables le 26 novembre).
+
+## Comptes et rapport (26 novembre 2026, suite)
+
+- **Journal d'audit** : réservé au Chef NOC (écran, menu et API `/api/audit`) ; le
+  Directeur n'y a plus accès.
+- **Première connexion d'un Chef NOC** : identifiant et mot de passe changés
+  ensemble (`/api/auth/me/first-login`, colonne `must_change_username`,
+  **migration 0015** — rejouer `backend/sql/schema.sql` sur une base existante).
+- **Rapport mensuel PDF et Word** : plus aucun « — » ; chaque absence est nommée
+  (« Aucune donnée », « Non comparable », « Non évaluable (aucun ticket résolu) »,
+  « Non publié par iTop », « Sans objectif »). Police Liberation Sans déjà en place
+  (A09). Les sections iTop restent vides tant qu'iTop n'a pas de tickets : le
+  laboratoire n'en a aucun, l'instance de l'agence refuse l'accès (A06).
+- **Rapport hebdomadaire** (INC-13) : nouvelle section « Alertes actives depuis
+  plus de 7 jours » (nombre, non acquittées, « À revoir », 15 plus anciennes) ;
+  plus aucun « — » non plus (« Aucune donnée », « Non renseigné »).
 
 ## Rapport de test de l'agence (22-23 novembre 2026)
 
@@ -96,10 +223,13 @@ recalculés depuis le 21 novembre. Restent à valider : les seuils et la règle
   NetXMS (écran Performance réseau). Dans le dump, NetXMS n'« attend
   actives » que peu d'interfaces (54 équipements) ; la part des interfaces
   activées qui transmettent est donnée à côté, ports libres compris.
-- **Taux d'utilisation de la bande passante** : non calculé. Le débit nominal
-  des interfaces est connu (NetXMS), mais pas leur trafic dans le même cycle :
-  il faudrait lire les mesures de trafic de chaque interface, ce que le
-  collecteur ne fait pas pour ne pas charger les outils.
+- **Utilisation de la bande passante** : calculée par **équipement**, là où
+  le débit (Zabbix, Centreon) et la capacité installée (NetXMS) d'un même
+  équipement sont connus. Pas par interface : il faudrait lire le trafic de
+  chaque interface, ce que le collecteur ne fait pas pour ne pas charger les
+  outils. Même limite pour le classement des liens les plus chargés.
+- **Erreurs d'interface en %** (KPI-23) : non calculées, faute du nombre de
+  paquets transmis par interface.
 - **Journal historique** (29 octobre 2026) : disponibilité par équipement et
   par lien sur la durée, pannes, MTTR technique, rattrapage des bilans
   journaliers. Il ne couvre que la période depuis sa mise en service. Les

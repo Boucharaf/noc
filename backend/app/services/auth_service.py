@@ -77,28 +77,34 @@ def create_device_token(now: int | None = None) -> str:
     return f"{device_id}.{issued}.{_device_signature(device_id, issued)}"
 
 
-def is_known_device(token: str | None, max_age_days: int, now: int | None = None) -> bool:
-    """Vrai si le jeton est intact (signature) et pas trop ancien."""
+def device_id(token: str | None, max_age_days: int, now: int | None = None) -> str | None:
+    """Identifiant du poste si le jeton est intact (signature) et pas trop
+    ancien, sinon None."""
     import time
 
     if not token or token.count(".") != 2 or len(JWT_SECRET) < 32:
-        return False
-    device_id, issued_text, signature = token.split(".")
+        return None
+    device, issued_text, signature = token.split(".")
     try:
         issued = int(issued_text)
     except ValueError:
-        return False
-    if not hmac.compare_digest(signature, _device_signature(device_id, issued)):
-        return False
+        return None
+    if not hmac.compare_digest(signature, _device_signature(device, issued)):
+        return None
     current = int(now if now is not None else time.time())
-    return 0 <= current - issued <= max_age_days * 86400
+    return device if 0 <= current - issued <= max_age_days * 86400 else None
+
+
+def is_known_device(token: str | None, max_age_days: int, now: int | None = None) -> bool:
+    return device_id(token, max_age_days, now) is not None
 
 
 def hash_pin(pin: str) -> str:
     """HMAC-SHA256 du PIN, clé = SECRET_KEY.
 
-    Déterministe, pour permettre la recherche du compte PAR l'empreinte : le
-    PIN se saisit sans identifiant, un sel aléatoire l'interdirait. La clé
+    Déterministe : le PIN se vérifie pour le compte désigné par son
+    identifiant (authenticate_with_pin), et deux comptes actifs ne peuvent pas
+    partager un PIN (pin_in_use). La clé
     secrète conserve cette recherche tout en rendant la colonne inutile à qui
     la vole sans le secret — l'espace des PIN s'énumère en une fraction de
     seconde contre un SHA-256 nu, pas contre un HMAC dont on ignore la clé.

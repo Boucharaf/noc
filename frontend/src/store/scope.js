@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 /**
  * Périmètre consulté : recherche libre et localité (région > province > site).
@@ -18,7 +18,12 @@ import { persist } from "zustand/middleware";
  * seule barre de filtres, appliquée par le backend comme la localité
  * (geo_service.scope_nodes). Il n'y a plus de filtre propre à une page.
  *
- * Persisté par poste : un directeur régional rouvre sur sa région.
+ * MÉMORISATION (INC-30) : le périmètre suit l'onglet (sessionStorage) — il
+ * survit à un rechargement et au changement de page, pas à une nouvelle
+ * connexion, qui repart toujours de « Tout le réseau » (LoginPage). Le
+ * dernier périmètre de CHAQUE utilisateur est retenu à part
+ * (rememberScope) et n'est rétabli que sur demande explicite : bouton
+ * « Reprendre » de la barre (restoreLastScope).
  */
 export const useScopeStore = create(
   persist(
@@ -51,6 +56,7 @@ export const useScopeStore = create(
     }),
     {
       name: "noc-scope",
+      storage: createJSONStorage(() => sessionStorage),
       partialize: (s) => ({
         region: s.region,
         province: s.province,
@@ -61,6 +67,59 @@ export const useScopeStore = create(
     },
   ),
 );
+
+// L'ancienne mémorisation par poste (localStorage) rouvrait sur le périmètre
+// de l'utilisateur précédent : on l'efface une fois pour toutes.
+try {
+  localStorage.removeItem("noc-scope");
+} catch {
+  /* navigateur sans stockage */
+}
+
+// --- Restauration explicite du dernier périmètre -------------------------
+
+const LAST_KEY = (username) => `noc-last-scope:${username}`;
+const FIELDS = ["region", "province", "site", "organisation", "nodeType"];
+
+function pickScope(state) {
+  return Object.fromEntries(FIELDS.map((field) => [field, state[field] ?? null]));
+}
+
+export function isEmptyScope(scope) {
+  return !scope || FIELDS.every((field) => !scope[field]);
+}
+
+/** Dernier périmètre NON VIDE choisi par cet utilisateur, ou null. */
+export function lastScope(username) {
+  if (!username) return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_KEY(username)) ?? "null");
+    return isEmptyScope(saved) ? null : saved;
+  } catch {
+    return null;
+  }
+}
+
+/** Retient le périmètre courant de l'utilisateur à chaque changement. */
+export function rememberScope(username) {
+  if (!username) return () => {};
+  return useScopeStore.subscribe((state) => {
+    const scope = pickScope(state);
+    // Une remise à zéro n'efface pas le souvenir : c'est justement après
+    // une nouvelle connexion (périmètre vide) qu'on veut pouvoir reprendre.
+    if (isEmptyScope(scope)) return;
+    try {
+      localStorage.setItem(LAST_KEY(username), JSON.stringify(scope));
+    } catch {
+      /* stockage plein ou interdit : la restauration est un confort */
+    }
+  });
+}
+
+export function restoreLastScope(username) {
+  const saved = lastScope(username);
+  if (saved) useScopeStore.setState(saved);
+}
 
 /** Paramètres d'API du périmètre courant (clés absentes quand non filtré). */
 export function scopeParams({ region, province, site, organisation, nodeType, search }) {

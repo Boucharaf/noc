@@ -82,6 +82,7 @@ class UserOut(BaseModel):
     team: str | None = None
     has_pin: bool = False
     must_change_password: bool = False
+    must_change_username: bool = False
     last_login_at: datetime | None = None
 
     model_config = {"from_attributes": True}

@@ -10,7 +10,7 @@ import { Badge } from "../components/ui/Badge";
 import { DefRow } from "../components/ui/Stat";
 import { ROLE_DESCRIPTION, ROLE_LABEL } from "../lib/permissions";
 import { auth, notifications } from "../api/noc";
-import { dateTime, phoneValid } from "../lib/format";
+import { dateTime, phoneValid, MISSING } from "../lib/format";
 import { errorMessage } from "../api/client";
 import { useAuthStore } from "../store/auth";
 import { useCurrentUser } from "../hooks/useSession";
@@ -403,12 +403,12 @@ function IdentityPanel({ user, onSaved, onLogout }) {
             {ROLE_DESCRIPTION[user.role]} Seul un Chef NOC peut modifier un rôle.
           </span>
         </DefRow>
-        <DefRow label="Équipe">{user.team || "—"}</DefRow>
+        <DefRow label="Équipe">{user.team || MISSING.notProvided}</DefRow>
         <DefRow label="Matricule" mono>
-          {user.employee_code || "—"}
+          {user.employee_code || MISSING.notProvided}
         </DefRow>
         <DefRow label="Dernière connexion" mono>
-          {user.last_login_at ? dateTime(user.last_login_at) : "—"}
+          {user.last_login_at ? dateTime(user.last_login_at) : "Première connexion"}
         </DefRow>
 
         <div className="mt-3">

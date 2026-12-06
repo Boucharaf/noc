@@ -12,8 +12,9 @@ import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { PageHeader } from "../components/layout/TopBar";
 import { Segmented } from "../components/ui/Controls";
 import { StateDot } from "../components/ui/Badge";
-import { ageFrom, num } from "../lib/format";
+import { pluralS, ageFrom, num } from "../lib/format";
 import { severityMeta } from "../lib/vocabulary";
+import { useWindowStore, windowLabel } from "../store/ui";
 import {
   useAlertSummary,
   useNetworkKpi,
@@ -48,7 +49,9 @@ export default function ConsoleView() {
   const summary = useAlertSummary();
   const nodeStates = useNodeStates();
   const nodesDown = useNodesDown();
-  const network = useNetworkKpi({ hours: 24 });
+  // Les vitaux du réseau suivent la période de la barre (INC-34).
+  const network = useNetworkKpi();
+  const hours = useWindowStore((s) => s.hours);
 
   // On mémoïse à partir de `alertsQuery.data` et non d'un `?? []`
   // intermédiaire : ce dernier crée un nouveau tableau à chaque rendu,
@@ -94,7 +97,7 @@ export default function ConsoleView() {
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-3.5 items-stretch">
         {/* --- File de traitement --- */}
         <div className="xl:col-span-3 min-w-0 flex">
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="File de traitement"
             accent="var(--sev-critical)"
             subtitle={[
@@ -102,7 +105,7 @@ export default function ConsoleView() {
                 ? `plus ancienne non acquittée : ${ageFrom(summary.data.oldest_unacknowledged_at)}`
                 : "aucune alerte en attente d'acquittement",
               summary.data?.localities_affected != null
-                ? `${num(summary.data.localities_affected)} site(s) touché(s)`
+                ? `${num(summary.data.localities_affected)} site${pluralS(summary.data.localities_affected)} touché${pluralS(summary.data.localities_affected)}`
                 : null,
             ]
               .filter(Boolean)
@@ -161,7 +164,7 @@ export default function ConsoleView() {
           {/* En tête : les tickets à traiter avant qu'ils ne passent hors délai. */}
           <SlaAtRisk limit={5} />
 
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Équipements hors service"
             accent="var(--state-down)"
             to="/equipements?state=down"
@@ -192,7 +195,7 @@ export default function ConsoleView() {
                           </span>
                         </span>
                         <span className="num text-[12px]" style={{ color: "var(--sev-critical)" }}>
-                          {node.since ? ageFrom(node.since) : "—"}
+                          {node.since ? ageFrom(node.since) : "Depuis : inconnu"}
                         </span>
                       </Link>
                     </li>
@@ -202,9 +205,11 @@ export default function ConsoleView() {
             </QueryBoundary>
           </Panel>
 
-          <Panel title="Réseau — 24 h" to="/performance" toLabel="Analyser">
+          <Panel title={`Réseau · ${windowLabel(hours)}`} to="/performance" toLabel="Analyser" scope={{ period: "window" }}>
             <div className="grid grid-cols-2 gap-2">
               <NetworkVitals
+                query={network}
+                hideDown
                 data={network.data}
                 expectedNodes={nodeStates.data?.total}
                 compact
@@ -212,7 +217,7 @@ export default function ConsoleView() {
             </div>
           </Panel>
 
-          <Panel title="Répartition des alertes" flush>
+          <Panel scope={{ period: "live" }} title="Répartition des alertes" flush>
             <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
               {["critical", "high", "medium", "low"].map((severity) => {
                 const meta = severityMeta(severity);

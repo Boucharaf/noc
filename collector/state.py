@@ -42,6 +42,7 @@ KEY_NODES = f"{PREFIX}live:nodes"
 KEY_ALERTS = f"{PREFIX}live:alerts"
 KEY_META = f"{PREFIX}live:meta"
 KEY_TOOL = f"{PREFIX}tool:"          # + nom de l'outil
+KEY_TOOL_LOG = f"{PREFIX}toollog:"   # + outil : dernier succès, dernière erreur
 KEY_SOURCE = f"{PREFIX}source:"      # + outil:nodes|alerts, last valid collection
 KEY_HISTORY = f"{PREFIX}hist:"       # + outil:empreinte
 KEY_ALERT_SEEN = f"{PREFIX}live:alerts:seen"
@@ -135,6 +136,20 @@ class SnapshotStore:
             json.dumps(to_jsonable(health), ensure_ascii=False),
             ex=self.ttl,
         )
+
+    async def write_tool_log(self, tool: str, **fields) -> None:
+        """Dernier succès et dernière erreur d'un outil, SANS expiration : ils
+        doivent survivre à l'instantané, c'est quand la collecte est arrêtée
+        qu'on les cherche."""
+        log = await self._read_json(f"{KEY_TOOL_LOG}{tool}") or {}
+        log.update(fields)
+        await self.redis.set(
+            f"{KEY_TOOL_LOG}{tool}", json.dumps(to_jsonable(log), ensure_ascii=False)
+        )
+
+    async def read_tool_log(self, tool: str) -> dict:
+        value = await self._read_json(f"{KEY_TOOL_LOG}{tool}")
+        return value if isinstance(value, dict) else {}
 
     async def write_source_data(
         self, tool: str, collection: str, records: list, collected_at: datetime

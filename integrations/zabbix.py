@@ -26,13 +26,16 @@ est donc explicite (`_TREND_THRESHOLD`).
 """
 from __future__ import annotations
 
+import asyncio
 import itertools
 import logging
 import math
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from .base import SourceClient, ToolUnavailable
+from .base import SourceClient, ToolUnavailable, _safe_error
+from .formulas import confirmed_state, freshness, measure_interval_s
 from .models import Alert, MetricPoint, NetworkInterface, Node
 from .normalize import (
     combine_latest,
@@ -114,6 +117,8 @@ class ZabbixClient(SourceClient):
         )
         self._static_token = token.strip()
         self.collection_warnings: list[str] = []
+        self._fleet_lock = asyncio.Lock()
+        self._fleet_cache: tuple[float, list | None] = (0.0, None)
         self._session_token: str | None = None
         self._ids = itertools.count(1)
 
@@ -229,7 +234,7 @@ class ZabbixClient(SourceClient):
             icmp_items = await self._call(
                 "item.get",
                 {
-                    "output": ["hostid", "key_", "lastvalue", "status"],
+                    "output": ["hostid", "key_", "lastvalue", "lastclock", "delay", "status"],
                     "hostids": host_ids,
                     "monitored": True,
                     "search": {"key_": "icmpping"},
@@ -241,6 +246,7 @@ class ZabbixClient(SourceClient):
             for host in icmp_candidates:
                 host["items"] = items_by_host.get(str(host["hostid"]), [])
 
+        clocks = await self._last_clocks()
         nodes: list[Node] = []
         for host in hosts:
             interfaces = [
@@ -253,6 +259,9 @@ class ZabbixClient(SourceClient):
             )
             groups = tuple(g["name"] for g in host.get("hostgroups") or [])
             locality = locality_from_groups(groups)
+            measured_at, interval = _icmp_measure(host)
+            if measured_at is None:
+                measured_at, interval = clocks.get(str(host["hostid"]), (None, None))
             nodes.append(
                 Node(
                     tool=self.name,
@@ -260,7 +269,11 @@ class ZabbixClient(SourceClient):
                     name=host.get("name") or host["host"],
                     hostname=host["host"],
                     ip=primary.ip or None,
-                    state=_host_state(host, interfaces),
+                    state=confirmed_state(
+                        _host_state(host, interfaces), measured_at, interval
+                    ),
+                    measured_at=measured_at,
+                    check_interval_s=interval,
                     # status : 0 = supervisé, 1 = non supervisé.
                     enabled=str(host.get("status")) == "0",
                     groups=groups,
@@ -272,6 +285,40 @@ class ZabbixClient(SourceClient):
                 )
             )
         return nodes
+
+    async def _last_clocks(self) -> dict[str, tuple]:
+        """Dernière mesure reçue par hôte. Un serveur Zabbix arrêté continue
+        de répondre « disponible » sur son API : seule cette date le révèle.
+        Facultatif : son échec ne prive pas l'inventaire."""
+        try:
+            items = await self._fleet_items()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("zabbix : âge des mesures illisible — %s", _safe_error(exc))
+            return {}
+        by_host: dict[str, list[dict]] = {}
+        for item in items:
+            by_host.setdefault(str(item.get("hostid")), []).append(item)
+        return {ref: _measure(rows) for ref, rows in by_host.items()}
+
+    async def _fleet_items(self) -> list[dict]:
+        """Dernières valeurs du parc, lues UNE fois par cycle : l'inventaire et
+        les mesures, interrogés en parallèle, partagent la même réponse."""
+        async with self._fleet_lock:
+            read_at, items = self._fleet_cache
+            if items is not None and time.monotonic() - read_at < 30:
+                return items
+            items = await self._call(
+                "item.get",
+                {
+                    "output": ["hostid", "key_", "units", "lastvalue", "lastclock", "delay"],
+                    "monitored": True,
+                    "search": {"key_": list(_FLEET_KEY_PREFIXES)},
+                    "searchByAny": True,
+                    "startSearch": True,
+                },
+            )
+            self._fleet_cache = (time.monotonic(), items)
+            return items
 
     async def fetch_alerts(self) -> list[Alert]:
         problems = []
@@ -585,20 +632,11 @@ class ZabbixClient(SourceClient):
 
         Le filtre `search` sur les racines de clé utiles (préfixes) évite de
         rapatrier les centaines d'items sans intérêt d'un gabarit. Une valeur
-        de plus de 15 minutes est écartée : un hôte qui ne remonte plus ne
+        de plus de deux périodes de relevé est écartée : un hôte qui ne remonte plus ne
         doit pas tirer la moyenne avec une mesure d'hier.
         """
-        items = await self._call(
-            "item.get",
-            {
-                "output": ["hostid", "key_", "units", "lastvalue", "lastclock"],
-                "monitored": True,
-                "search": {"key_": list(_FLEET_KEY_PREFIXES)},
-                "searchByAny": True,
-                "startSearch": True,
-            },
-        )
-        horizon = time.time() - 900
+        items = await self._fleet_items()
+        now = time.time()
         grouped: dict[str, dict[str, list[float]]] = {}
         for item in items:
             try:
@@ -606,7 +644,9 @@ class ZabbixClient(SourceClient):
                 value = float(item.get("lastvalue"))
             except (TypeError, ValueError):
                 continue
-            if clock < horizon or not math.isfinite(value):
+            # Plus de deux périodes de relevé : plus une mesure actuelle.
+            interval = measure_interval_s(_delay_s(item.get("delay")))
+            if freshness(now - clock, interval) != "fresh" or not math.isfinite(value):
                 continue
             metric_type = _metric_for_item(item)
             if metric_type is None:
@@ -879,6 +919,32 @@ def _first_acknowledge(acknowledges: list[dict]) -> tuple[datetime, dict] | None
     return min(found, key=lambda item: item[0]) if found else None
 
 
+_DELAY_UNIT_S = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+
+
+def _delay_s(raw) -> float | None:
+    """Période de relevé d'un item (« 1m », « 30s;50s/1-7 »). None si elle
+    n'est pas lisible : macro, item dépendant ou reçu (« 0 »)."""
+    match = re.fullmatch(r"(\d+)([smhdw]?)", str(raw or "").split(";", 1)[0].strip())
+    if match is None:
+        return None
+    return int(match.group(1)) * _DELAY_UNIT_S[match.group(2)] or None
+
+
+def _measure(items: list[dict]) -> tuple[datetime | None, float | None]:
+    """Dernière mesure et plus courte période de relevé d'un hôte."""
+    clocks = [c for item in items if (c := epoch_to_dt(item.get("lastclock"))) is not None]
+    delays = [d for item in items if (d := _delay_s(item.get("delay"))) is not None]
+    return max(clocks, default=None), min(delays, default=None)
+
+
+def _icmp_measure(host: dict) -> tuple[datetime | None, float | None]:
+    return _measure([
+        item for item in host.get("items") or []
+        if str(item.get("key_", "")).split("[", 1)[0] in ("icmpping", "icmppingloss")
+    ])
+
+
 def _host_state(host: dict, interfaces: list[NetworkInterface]) -> str:
     """État d'un hôte Zabbix, traduit vers le vocabulaire du NOC.
 
@@ -895,6 +961,11 @@ def _host_state(host: dict, interfaces: list[NetworkInterface]) -> str:
             continue
         key = str(item.get("key_", "")).split("[", 1)[0]
         if key not in ("icmpping", "icmppingloss"):
+            continue
+        # `lastclock` à 0 : item jamais relevé, dont Zabbix rend pourtant
+        # « lastvalue = 0 ». Le lire déclarait « hors service » un équipement
+        # qui n'a jamais été mesuré.
+        if "lastclock" in item and epoch_to_dt(item["lastclock"]) is None:
             continue
         try:
             value = float(item.get("lastvalue"))

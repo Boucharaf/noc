@@ -117,6 +117,12 @@ class Node:
     #                 watched_down, capacity_bps}
     details: dict = field(default_factory=dict)
     observed_at: datetime = field(default_factory=_now)
+    # Date de la dernière mesure RÉELLE quand l'outil la publie (dernier
+    # contrôle, dernier item) ; `observed_at` n'est que l'heure de la collecte.
+    measured_at: datetime | None = None
+    # Période de contrôle déclarée dans l'outil : la fraîcheur se juge en
+    # intervalles (integrations/formulas.py).
+    check_interval_s: float | None = None
     stale: bool = False
     # La source répond mais ses données sont arrêtées (dump, export) : l'état
     # est le dernier connu, à `observed_at`, et non une observation actuelle.
@@ -204,6 +210,16 @@ class ToolHealth:
     latency_ms: float | None = None
     version: str | None = None
     error: str | None = None
+    # L'outil répond mais une partie seulement a été lue : ce n'est pas la
+    # même panne qu'un outil injoignable, et l'écran doit les distinguer.
+    partial: bool = False
+    # Lectures d'appoint en échec (mesures, maintenances) : elles vident des
+    # indicateurs sans toucher à l'inventaire.
+    notes: tuple = ()
+    # Ce que le dernier cycle a réellement lu ; None = non lu (jamais 0).
+    nodes: int | None = None
+    alerts: int | None = None
+    metrics: int | None = None
     checked_at: datetime = field(default_factory=_now)
 
 

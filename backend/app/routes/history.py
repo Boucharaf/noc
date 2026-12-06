@@ -6,7 +6,7 @@ journal n'existe pas encore (schéma non rejoué) ou si la base ne répond pas,
 les routes répondent `{"available": false, "reason": …}` et les écrans
 l'affichent, au lieu d'une erreur qui ferait échouer toute la page.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.concurrency import run_in_threadpool
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models import User
-from app.services import availability_service, kpi_service, live_service
+from app.services import availability_service, geo_service, kpi_service, live_service
 
 router = APIRouter(prefix="/api/history", tags=["historique"])
 
@@ -60,19 +60,36 @@ def history_tools(
 async def history_ranking(
     kind: str = Query("node", pattern="^(node|link)$"),
     days: int = Query(30, ge=1, le=730),
+    hours: int | None = Query(None, ge=1, le=17520),
     limit: int = Query(20, ge=1, le=200),
     region: str | None = _Place,
     province: str | None = _Place,
     site: str | None = _Place,
+    organisation: str | None = Query(None, max_length=200),
+    node_type: str | None = Query(None, max_length=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Équipements ou liens les moins disponibles sur la période."""
     try:
         core_ids = await live_service.core_node_ids() if kind == "node" else None
+        node_ids = None
+        if organisation or node_type:
+            # Le journal ne porte que la localité : organisation et type se
+            # lisent sur le parc actuel.
+            nodes, _alerts, _incidents = await geo_service.scoped(
+                db, region=region, province=province, site=site,
+                organisation=organisation, node_type=node_type,
+            )
+            node_ids = {node["id"] for node in nodes}
+        # `hours` : période exacte choisie (6 h n'est pas un jour).
+        start = datetime.now(timezone.utc) - timedelta(hours=hours) if hours else None
         return await run_in_threadpool(
-            availability_service.ranking, db, kind, days, limit, region, province, site, core_ids
+            availability_service.ranking, db, kind, days, limit, region, province, site,
+            core_ids, node_ids, start,
         )
+    except live_service.SnapshotUnavailable as exc:
+        return _unavailable(exc)
     except availability_service.HistoryUnavailable as exc:
         return _unavailable(exc)
 

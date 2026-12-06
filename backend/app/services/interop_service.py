@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 
 from app.core.config import COLLECT_INTERVAL_S, COLLECT_SLOW_INTERVAL_S, COLLECT_SLOW_TOOLS
 from app.services import live_service, node_service
+from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,79 @@ def _freshness(checked_at: str | None, tool: str | None = None) -> tuple[float |
     return age, age > interval * 2
 
 
-async def status() -> dict:
+# Indicateurs qui dépendent de chaque source : affichés sur Collecte ETL et
+# repris par le bandeau. Seule table de la plateforme.
+_STATES_KPI = ("États du parc", "Équipements hors service", "Disponibilité", "Alertes", "Santé réseau")
+_MEASURES_KPI = ("Latence", "Perte de paquets", "Débits", "CPU / mémoire / disque")
+KPI_BY_TOOL: dict[str, tuple[str, ...]] = {
+    "zabbix": _STATES_KPI + _MEASURES_KPI + ("Maintenances",),
+    "centreon": _STATES_KPI + _MEASURES_KPI,
+    "netxms": _STATES_KPI + ("Interfaces et liens", "Disponibilité calculée par l'agence"),
+    "nagios": _STATES_KPI,
+    "nsp": _STATES_KPI,
+    "itop": (
+        "Incidents", "SLA", "Maintenances", "Interventions",
+        "Couverture CMDB", "Santé réseau (part incidents)",
+    ),
+}
+
+# États d'une source, calculés ICI et nulle part ailleurs : chaque écran qui
+# refaisait ce calcul finissait par donner une autre réponse.
+STATE_LABEL = {
+    "ok": "opérationnelle",
+    "partial": "lecture partielle",
+    "no_data": "opérationnelle, ne retourne aucune donnée",
+    "stale": "collecte en retard ou interrompue",
+    "stopped": "source arrêtée, données figées",
+    "error": "indisponible",
+    "unknown": "jamais collectée",
+    "not_configured": "non configurée",
+}
+
+
+def source_state(tool: dict, stale: bool, data_until: str | None, log: dict) -> str:
+    if tool.get("not_configured"):
+        return "not_configured"
+    if tool.get("never_collected"):
+        # Clé de santé expirée (collecteur arrêté) ≠ source jamais collectée.
+        return "stale" if log.get("last_success_at") or log.get("last_error_at") else "unknown"
+    if stale:
+        return "stale"
+    if not tool.get("reachable"):
+        return "partial" if tool.get("partial") else "error"
+    if data_until:
+        return "stopped"
+    if tool.get("notes"):
+        return "partial"
+    if tool.get("nodes") == 0 and tool.get("alerts") == 0:
+        return "no_data"
+    return "ok"
+
+
+def _age_s(stamp: str | None) -> float | None:
+    if not stamp:
+        return None
+    try:
+        at = datetime.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        return None
+    at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - at).total_seconds())
+
+
+async def _nodes_by_tool() -> dict[str, int] | None:
+    try:
+        rows = await node_service.coverage_by_tool()
+    except live_service.SnapshotUnavailable:
+        return None
+    return {row["tool"]: row["nodes"] for row in rows}
+
+
+# Un message d'erreur peut citer une adresse interne : réservé à l'exploitation.
+_ERROR_ROLES = ("directeur", "chef_noc", "technicien")
+
+
+async def status(role: str | None = None) -> dict:
     """État complet de la chaîne de collecte."""
     tools = await live_service.get_tools_health()
     # Heure de la dernière collecte RÉUSSIE de l'inventaire, par outil : ce
@@ -56,9 +129,19 @@ async def status() -> dict:
     collected = await live_service.source_collected_at()
     frozen = await live_service.frozen_sources()
 
+    by_tool = await _nodes_by_tool()
+    show_errors = role is None or role in _ERROR_ROLES
+
     rows = []
     for tool in tools:
         age, stale = _freshness(tool.get("checked_at"), tool["tool"])
+        log = await live_service.tool_log(tool["tool"])
+        until = frozen.get(tool["tool"])
+        state = source_state(tool, stale, until, log)
+        # Dernière DONNÉE : celle d'une source arrêtée est sa date d'arrêt, pas
+        # l'heure à laquelle on l'a relue.
+        last_success = collected.get(tool["tool"]) or log.get("last_success_at")
+        current_error = tool.get("error") or "; ".join(tool.get("notes") or ()) or None
         rows.append(
             {
                 "tool": tool["tool"],
@@ -69,11 +152,29 @@ async def status() -> dict:
                 "version": tool.get("version"),
                 "latency_ms": tool.get("latency_ms"),
                 # Message brut de l'outil. Volontairement non reformulé.
-                "error": tool.get("error"),
+                "error": current_error if show_errors else None,
+                # Reste lisible après le rétablissement.
+                "last_error": (log.get("last_error") or current_error) if show_errors else None,
+                "last_error_at": log.get("last_error_at"),
+                "state": state,
+                "state_label": STATE_LABEL[state],
+                "failing": state not in ("ok", "not_configured"),
+                "kpis": list(KPI_BY_TOOL.get(tool["tool"], ())),
+                "data_age_s": _age_s(last_success),
+                "freshness": formulas.freshness(
+                    _age_s(last_success),
+                    COLLECT_SLOW_INTERVAL_S if tool["tool"] in COLLECT_SLOW_TOOLS
+                    else COLLECT_INTERVAL_S,
+                ),
+                # Équipements de l'instantané que cette source décrit.
+                "nb_nodes": None if by_tool is None else by_tool.get(
+                    tool["tool"], 0 if state in ("ok", "no_data") else None
+                ),
+                "nb_metrics": tool.get("metrics"),
                 "checked_at": tool.get("checked_at"),
                 # Source arrêtée : joignable, mais sans donnée depuis cette date.
-                "data_until": frozen.get(tool["tool"]),
-                "last_success_at": collected.get(tool["tool"]),
+                "data_until": until,
+                "last_success_at": last_success,
                 "age_s": age,
                 "stale": stale,
             }
@@ -103,6 +204,10 @@ async def status() -> dict:
         },
         "tools": rows,
         "configured": [row["tool"] for row in rows if row["configured"]],
+        # Statut global, le même sur toutes les pages.
+        "tools_total": sum(1 for row in rows if row["configured"]),
+        "tools_healthy": sum(1 for row in rows if row["state"] == "ok"),
+        "tools_failing": [row["tool"] for row in rows if row["failing"]],
         "merge": (meta or {}).get("merge"),
         "source_data": (meta or {}).get("source_data"),
         "orphan_alerts": (meta or {}).get("orphan_alerts"),

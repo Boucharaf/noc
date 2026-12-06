@@ -28,6 +28,7 @@ from app.db.session import get_db
 from app.dependencies.auth import get_current_user, require_role
 from app.models import User
 from app.schemas.auth import (
+    FirstLoginPayload,
     LockStatusPayload,
     LoginPayload,
     PasswordChangePayload,
@@ -93,22 +94,35 @@ def _clear_refresh_cookie(response: Response) -> None:
     response.delete_cookie(key=REFRESH_COOKIE_NAME, path=REFRESH_COOKIE_PATH)
 
 
-def _login_scopes(ip: str, username: str) -> tuple[tuple[str, str, int], ...]:
-    """Les trois compteurs d'échecs de la connexion par mot de passe.
+def _device(request: Request) -> str | None:
+    """Poste reconnu (cookie signé posé après un mot de passe valide)."""
+    return auth_service.device_id(
+        request.cookies.get(auth_service.DEVICE_COOKIE_NAME), PIN_DEVICE_DAYS
+    )
+
+
+def _login_scopes(
+    ip: str, username: str, device: str | None = None
+) -> tuple[tuple[str, str, int], ...]:
+    """Compteurs d'échecs de la connexion par mot de passe. La source est le
+    POSTE reconnu s'il y en a un, sinon l'adresse IP.
 
     login_ip       une source qui essaie beaucoup d'identifiants ;
     login_user_ip  une source qui s'acharne sur un compte ;
-    login_user     un compte attaqué depuis de nombreuses sources. Seuil
-                   cinq fois plus haut : quelques essais depuis n'importe où
-                   ne doivent pas suffire à bloquer le Chef NOC en pleine
-                   crise.
+    login_user     un compte attaqué depuis de nombreuses sources (seuil cinq
+                   fois plus haut). Il NE S'APPLIQUE PAS à un poste reconnu :
+                   un attaquant qui multiplie les échecs depuis ailleurs ne
+                   bloque pas le titulaire sur le poste où il travaille.
     """
     account = username.strip().lower()
-    return (
-        ("login_ip", ip, LOGIN_MAX_FAILURES_PER_IP),
-        ("login_user_ip", f"{account}|{ip}", LOGIN_MAX_FAILURES_PER_USER),
-        ("login_user", account, LOGIN_MAX_FAILURES_PER_USER * 5),
+    source = f"device:{device}" if device else ip
+    scopes = (
+        ("login_ip", source, LOGIN_MAX_FAILURES_PER_IP),
+        ("login_user_ip", f"{account}|{source}", LOGIN_MAX_FAILURES_PER_USER),
     )
+    if device:
+        return scopes
+    return (*scopes, ("login_user", account, LOGIN_MAX_FAILURES_PER_USER * 5))
 
 
 def _lock_remaining(scopes) -> int:
@@ -130,9 +144,25 @@ def _ensure_not_locked(scopes) -> None:
         )
 
 
-def _record_failure(scopes) -> None:
-    for scope, subject, limit in scopes:
-        session_store.register_failure(scope, subject, limit, LOGIN_LOCK_WINDOW_SECONDS)
+def _record_failure(scopes, db: Session | None = None, request: Request | None = None,
+                    target: str | None = None) -> None:
+    locks = [
+        (scope, duration) for scope, subject, limit in scopes
+        if (duration := session_store.register_failure(
+            scope, subject, limit, LOGIN_LOCK_WINDOW_SECONDS))
+    ]
+    if locks and db is not None:
+        _audit_lock(db, request, target, locks)
+
+
+def _audit_lock(db: Session, request: Request | None, target: str | None, locks) -> None:
+    """Un verrou posé est un événement de sécurité : il est journalisé."""
+    audit_service.record(
+        db, "auth.locked", target=(target or "")[:150] or None,
+        detail={"scopes": [scope for scope, _ in locks],
+                "seconds": max(duration for _, duration in locks)},
+        request=request,
+    )
 
 
 def _issue_session(db: Session, user: User, response: Response) -> TokenResponse:
@@ -157,10 +187,11 @@ def lock_status(payload: LockStatusPayload, request: Request) -> dict:
     verrouille comme un autre.
     """
     ip = client_ip(request)
+    device = _device(request)
     if payload.mode == "pin":
-        remaining = session_store.is_pin_locked(ip, payload.username) or 0
+        remaining = session_store.is_pin_locked(ip, payload.username, device) or 0
     else:
-        remaining = _lock_remaining(_login_scopes(ip, payload.username))
+        remaining = _lock_remaining(_login_scopes(ip, payload.username, device))
     return {"retry_after_seconds": remaining}
 
 
@@ -171,13 +202,13 @@ def login(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    scopes = _login_scopes(client_ip(request), payload.username)
+    scopes = _login_scopes(client_ip(request), payload.username, _device(request))
     _ensure_not_locked(scopes)
 
     try:
         user = auth_service.authenticate_with_password(db, payload.username, payload.password)
     except HTTPException:
-        _record_failure(scopes)
+        _record_failure(scopes, db, request, payload.username)
         # L'identifiant tenté, jamais le mot de passe.
         audit_service.record(
             db, "auth.login_failed", target=payload.username[:150], request=request
@@ -220,8 +251,8 @@ def _remember_device(request: Request, response: Response) -> None:
     )
 
 
-def _ensure_pin_not_locked(ip: str, username: str) -> None:
-    locked_ttl = session_store.is_pin_locked(ip, username)
+def _ensure_pin_not_locked(ip: str, username: str, device: str | None = None) -> None:
+    locked_ttl = session_store.is_pin_locked(ip, username, device)
     if locked_ttl is not None:
         raise HTTPException(
             status.HTTP_423_LOCKED,
@@ -260,38 +291,45 @@ def pin_login(
                 ),
             },
         )
-    _ensure_pin_not_locked(ip, payload.username)
+    device = _device(request)
+    _ensure_pin_not_locked(ip, payload.username, device)
+
+    def failed() -> None:
+        lock = session_store.register_pin_failure(ip, payload.username, device)
+        if lock:
+            _audit_lock(db, request, payload.username, [("pin", lock)])
 
     try:
         user = auth_service.authenticate_with_pin(db, payload.username, payload.pin)
     except HTTPException:
-        session_store.register_pin_failure(ip, payload.username)
+        failed()
         audit_service.record(
             db, "auth.pin_login_failed", target=payload.username, request=request
         )
-        _ensure_pin_not_locked(ip, payload.username)
+        _ensure_pin_not_locked(ip, payload.username, device)
         raise
 
     if user.role not in PIN_LOGIN_ALLOWED_ROLES:
         # Même erreur générique qu'un PIN invalide : révéler que le compte
         # existe mais n'a pas le droit d'utiliser ce mode renseignerait un
         # attaquant sur la validité du PIN saisi.
-        session_store.register_pin_failure(ip, payload.username)
+        failed()
         # Le journal, lui, peut nommer le compte : il n'est lu que par la salle.
         audit_service.record(
             db, "auth.pin_login_failed", actor=user, target=user.username,
             detail={"reason": "role"}, request=request,
         )
-        _ensure_pin_not_locked(ip, payload.username)
+        _ensure_pin_not_locked(ip, payload.username, device)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Identifiant ou code PIN invalide.")
 
-    session_store.clear_pin_failures(ip, payload.username)
+    session_store.clear_pin_failures(ip, payload.username, device)
     audit_service.record(db, "auth.pin_login", actor=user, target=user.username, request=request)
     return _issue_session(db, user, response)
 
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
     noc_refresh: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
@@ -327,6 +365,9 @@ def refresh(
         )
     if rotation != "rotated":
         session_store.revoke_all_sessions(user_id)
+        audit_service.record(
+            db, "auth.session_rejected", actor=user, target=user.username, request=request
+        )
         _clear_refresh_cookie(response)
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
@@ -343,13 +384,20 @@ def refresh(
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(
+    request: Request,
     response: Response,
+    db: Session = Depends(get_db),
     noc_refresh: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
 ):
     if noc_refresh:
         try:
             payload = auth_service.decode_refresh_token(noc_refresh)
             session_store.revoke_refresh_session(payload["jti"], int(payload["sub"]))
+            user = db.query(User).filter(User.id == int(payload["sub"])).first()
+            if user is not None:
+                audit_service.record(
+                    db, "auth.logout", actor=user, target=user.username, request=request
+                )
         except HTTPException:
             pass  # cookie déjà invalide : rien à révoquer, on nettoie côté navigateur
     _clear_refresh_cookie(response)
@@ -395,14 +443,14 @@ def change_my_password(
 ):
     # Mêmes compteurs que la connexion : une session restée ouverte sur un
     # poste de salle ne doit pas servir à deviner le mot de passe du compte.
-    scopes = _login_scopes(client_ip(request), current_user.username)
+    scopes = _login_scopes(client_ip(request), current_user.username, _device(request))
     _ensure_not_locked(scopes)
     try:
         auth_service.authenticate_with_password(
             db, current_user.username, payload.current_password
         )
     except HTTPException:
-        _record_failure(scopes)
+        _record_failure(scopes, db, request, current_user.username)
         raise
     if payload.new_password == payload.current_password:
         raise HTTPException(
@@ -415,6 +463,52 @@ def change_my_password(
     audit_service.record(
         db, "auth.password_changed", actor=current_user, target=current_user.username,
         request=request,
+    )
+
+
+@router.post("/me/first-login", status_code=status.HTTP_204_NO_CONTENT)
+def complete_first_login(
+    payload: FirstLoginPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Première connexion d'un Chef NOC : identifiant ET mot de passe changés
+    ensemble, en une seule écriture. Les deux ont été choisis par un tiers
+    (script d'installation, autre Chef NOC) ; n'en changer qu'un laisserait
+    l'autre connu de lui.
+    """
+    if not current_user.must_change_username:
+        raise HTTPException(409, "Aucun changement d'identifiant n'est attendu pour ce compte.")
+    scopes = _login_scopes(client_ip(request), current_user.username, _device(request))
+    _ensure_not_locked(scopes)
+    if not auth_service.verify_password(payload.current_password, current_user.password_hash):
+        _record_failure(scopes, db, request, current_user.username)
+        raise HTTPException(401, "Mot de passe actuel incorrect.")
+    if payload.new_username.lower() == current_user.username.lower():
+        raise HTTPException(422, "Le nouvel identifiant doit être différent de l'identifiant provisoire.")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(422, "Le nouveau mot de passe doit être différent de l'ancien.")
+    taken = (
+        db.query(User)
+        .filter(User.username == payload.new_username, User.id != current_user.id)
+        .first()
+    )
+    if taken:
+        raise HTTPException(409, "Ce nom d'utilisateur existe déjà.")
+
+    previous = current_user.username
+    current_user.username = payload.new_username
+    current_user.password_hash = auth_service.hash_password(payload.new_password)
+    current_user.must_change_password = False
+    current_user.must_change_username = False
+    db.commit()
+    # Comme un changement de mot de passe : toutes les sessions sont coupées,
+    # on se reconnecte avec les nouveaux identifiants.
+    session_store.revoke_all_sessions(current_user.id)
+    audit_service.record(
+        db, "auth.credentials_initialized", actor=current_user, target=current_user.username,
+        detail={"username": {"from": previous, "to": current_user.username}}, request=request,
     )
 
 
@@ -469,9 +563,12 @@ def request_password_reset(
 
     ip = client_ip(request)
     identifier = payload.identifier.strip().lower()
+    # Depuis un poste reconnu, la limite du compte ne s'applique pas : un tiers
+    # qui épuise les demandes ne prive pas le titulaire de son recours.
+    device = _device(request)
     scopes = (
-        ("pwreset_ip", ip, RESET_MAX_PER_IP),
-        ("pwreset_account", identifier, RESET_MAX_PER_ACCOUNT),
+        ("pwreset_ip", f"device:{device}" if device else ip, RESET_MAX_PER_IP),
+        *(() if device else (("pwreset_account", identifier, RESET_MAX_PER_ACCOUNT),)),
     )
     _ensure_not_locked(scopes)
     # Chaque DEMANDE compte (pas seulement les échecs) : on limite le
@@ -506,6 +603,7 @@ def request_password_reset(
 def confirm_password_reset(
     payload: PasswordResetConfirmPayload,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Fixe le nouveau mot de passe avec un jeton reçu par courriel.
@@ -534,6 +632,15 @@ def confirm_password_reset(
     # Pas le compteur de l'IP : il protège aussi les autres comptes.
     for scope, subject, _limit in _login_scopes(ip, user.username)[1:]:
         session_store.clear_lock(scope, subject)
+    # Le titulaire est prévenu, sur l'adresse du compte : une réinitialisation
+    # qu'il n'a pas faite se voit tout de suite.
+    if user.email:
+        from app.services import notification_service
+
+        background.add_task(
+            notification_service.send_password_changed_email,
+            user.email, user.full_name or user.username,
+        )
     audit_service.record(
         db, "auth.password_reset_completed", actor=user, target=user.username, request=request,
     )

@@ -49,8 +49,10 @@ async def download_monthly_report(
     month: int | None = Query(None, ge=1, le=12),
     year: int | None = Query(None, ge=2000, le=2100),
     format: str = Query("pdf", pattern="^(pdf|docx)$"),
+    *,
+    request: Request,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_role(*_DOWNLOAD)),
+    user: User = Depends(require_role(*_DOWNLOAD)),
 ):
     now = datetime.now(UTC)
     m, y = month or now.month, year or now.year
@@ -69,6 +71,10 @@ async def download_monthly_report(
             detail="Le rapport n'a pas pu être généré. La cause est consignée dans les journaux du backend.",
         ) from exc
 
+    audit_service.record(
+        db, "report.downloaded", actor=user, target=f"mensuel {y}-{m:02d} ({format})",
+        request=request,
+    )
     return FileResponse(
         path,
         media_type=_MEDIA_TYPES[format],
@@ -78,8 +84,9 @@ async def download_monthly_report(
 
 @router.get("/weekly")
 async def download_weekly_report(
+    request: Request,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_role(*_DOWNLOAD)),
+    user: User = Depends(require_role(*_DOWNLOAD)),
 ):
     """Rapport des sept derniers jours (AM-27), le même que celui envoyé
     chaque semaine par courriel."""
@@ -90,6 +97,10 @@ async def download_weekly_report(
         raise HTTPException(status_code=500, detail=_GENERATION_FAILED) from exc
     now = datetime.now(UTC)
     year, week, _day = now.isocalendar()
+    audit_service.record(
+        db, "report.downloaded", actor=user, target=f"hebdomadaire {year}-S{week:02d}",
+        request=request,
+    )
     # Fichier temporaire : supprimé une fois envoyé, sinon chaque
     # téléchargement laisserait un rapport complet dans /tmp.
     return FileResponse(
@@ -152,8 +163,9 @@ async def freeze_report(
 def download_archive(
     snapshot_id: int,
     part: Literal["pdf", "json"],
+    request: Request,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_role(*_DOWNLOAD)),
+    user: User = Depends(require_role(*_DOWNLOAD)),
 ):
     try:
         found = report_archive_service.read(db, snapshot_id, part)
@@ -167,6 +179,9 @@ def download_archive(
         raise HTTPException(status_code=404, detail="Rapport introuvable.")
     row, content = found
     name = f"rapport-noc-{row['year']}-{row['month']:02d}-r{row['revision']}.{part}"
+    audit_service.record(
+        db, "report.downloaded", actor=user, target=f"archive {name}", request=request
+    )
     return Response(
         content,
         media_type="application/pdf" if part == "pdf" else "application/json",

@@ -15,6 +15,7 @@ from app.core import session_store
 from app.core.config import INTERNAL_API_KEY
 from app.db.session import get_db
 from app.models import User
+from app.services import audit_service
 from app.services.auth_service import decode_access_token
 
 bearer_scheme = HTTPBearer(auto_error=True)
@@ -22,7 +23,7 @@ internal_bearer_scheme = HTTPBearer(auto_error=False)
 
 
 # Seules routes ouvertes avec un mot de passe provisoire : se lire et le changer.
-_PROVISIONAL_PATHS = {"/api/auth/me", "/api/auth/me/password"}
+_PROVISIONAL_PATHS = {"/api/auth/me", "/api/auth/me/password", "/api/auth/me/first-login"}
 
 
 def get_current_user(
@@ -51,7 +52,24 @@ def get_current_user(
     if session_store.is_access_token_revoked(user.id, payload.get("iat")):
         raise HTTPException(status_code=401, detail="Session révoquée, reconnexion nécessaire.")
 
-    if user.must_change_password and not (
+    # Identifiants provisoires : seules la lecture de son compte et la route
+    # de changement restent ouvertes. Un compte dont l'IDENTIFIANT doit aussi
+    # changer (Chef NOC à sa création) ne passe que par /me/first-login, qui
+    # change les deux d'un coup : changer le seul mot de passe le laisserait
+    # avec un identifiant connu d'un tiers.
+    if user.must_change_username:
+        allowed = request.url.path == "/api/auth/me/first-login" or (
+            request.url.path == "/api/auth/me" and request.method == "GET"
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "error": "credentials_change_required",
+                    "message": "Première connexion : changez votre identifiant et votre mot de passe.",
+                },
+            )
+    elif user.must_change_password and not (
         request.url.path in _PROVISIONAL_PATHS
         and (request.method == "GET" or request.url.path.endswith("/password"))
     ):
@@ -69,11 +87,20 @@ def get_current_user(
 def require_role(*allowed_roles: str):
     """Usage : Depends(require_role("directeur", "chef_noc"))"""
 
-    def _check(current_user: User = Depends(get_current_user)) -> User:
+    def _check(
+        request: Request,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
         if current_user.role not in allowed_roles:
+            role = current_user.role
+            audit_service.record(
+                db, "access.denied", actor=current_user,
+                target=f"{request.method} {request.url.path}"[:200], request=request,
+            )
             raise HTTPException(
                 status_code=403,
-                detail=f"Le rôle « {current_user.role} » n'a pas accès à cette action.",
+                detail=f"Le rôle « {role} » n'a pas accès à cette action.",
             )
         return current_user
 

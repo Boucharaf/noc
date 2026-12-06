@@ -24,8 +24,10 @@ mis en cache quelques minutes, jamais recopiés.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+import os
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -53,6 +55,58 @@ AGE_BUCKETS = (
 # Ordre du circuit de traitement iTop, pour l'entonnoir.
 STATUS_FLOW = ("new", "assigned", "escalated_tto", "escalated_ttr", "pending",
                "waiting_for_approval", "approved")
+
+# CYCLE DE TRAITEMENT HARMONISÉ (AM-20) : Nouveau → Affecté → En cours →
+# Résolu. iTop a plus de statuts que d'étapes ; chacun est rangé dans l'étape
+# qu'il représente pour le demandeur :
+#   Nouveau   pas encore pris par un agent (nouveau, escaladé faute de prise
+#             en charge, en attente ou approuvé avant affectation) ;
+#   Affecté   un agent ou une équipe l'a pris ;
+#   En cours  le traitement est engagé au-delà de l'affectation : en attente
+#             d'un tiers (pending) ou escaladé en résolution ;
+#   Résolu    résolu ou clos.
+# Un ticket rejeté sort du cycle (aucune étape).
+STAGES = (
+    ("new", "Nouveau"),
+    ("assigned", "Affecté"),
+    ("in_progress", "En cours"),
+    ("resolved", "Résolu"),
+)
+_STAGE_OF = {
+    "new": "new", "escalated_tto": "new", "waiting_for_approval": "new", "approved": "new",
+    "assigned": "assigned", "dispatched": "assigned", "redispatched": "assigned",
+    "pending": "in_progress", "escalated_ttr": "in_progress",
+    "resolved": "resolved", "closed": "resolved",
+}
+
+
+def stage_of(status: str | None) -> str | None:
+    """Étape du cycle harmonisé d'un statut iTop, ou None (rejeté, inconnu)."""
+    return _STAGE_OF.get((status or "").lower())
+
+
+# Durée maximale d'une lecture iTop à la demande, toutes pages comprises
+# (INC-19) : au-delà, l'écran dit « iTop n'a pas répondu » au lieu de tourner.
+ITOP_LIVE_TIMEOUT_S = float(os.getenv("ITOP_LIVE_TIMEOUT_S", "45") or 45)
+
+
+async def _within_budget(call, what: str):
+    try:
+        return await asyncio.wait_for(call, ITOP_LIVE_TIMEOUT_S)
+    except asyncio.TimeoutError as exc:
+        raise IncidentsUnavailable(
+            f"iTop n'a pas répondu en {int(ITOP_LIVE_TIMEOUT_S)} s ({what})"
+        ) from exc
+
+
+def _freeze_sla(sla: dict, reason: str) -> dict:
+    """INC-38 : sur des données iTop périmées, un délai n'est ni « dépassé »
+    ni « dans les délais » — il est non évaluable, avec sa raison."""
+    if sla.get("ttr_status") in ("breached", "running"):
+        return {**sla, "ttr_status": "not_evaluable", "sla_reason": reason,
+                "ttr_remaining_minutes": None}
+    return sla
+
 
 # Délai de résolution rapporté à l'objectif : la forme lisible d'une
 # distribution quand les objectifs diffèrent selon la gravité.
@@ -191,7 +245,13 @@ def _sla_state(severity: str, opened, assigned, resolved, goals: dict, now: date
                 result["tto_wall_minutes"] = tto
                 result["tto_minutes"] = round(spent / 60, 1)
         return result
-    if goal is None or goal.ttr_target_minutes is None or elapsed is None:
+    if goal is None or goal.ttr_target_minutes is None:
+        result["sla_reason"] = (
+            "aucun objectif de résolution pour cette gravité, ni dans iTop ni dans le NOC"
+        )
+        return result
+    if elapsed is None:
+        result["sla_reason"] = "date d'ouverture du ticket inconnue"
         return result
     if resolved is not None:
         result["ttr_status"] = "met" if ttr <= goal.ttr_target_minutes else "breached"
@@ -235,6 +295,12 @@ def _incident_row(record: dict, node: dict | None, alerts: list[dict], index,
         "title": record.get("message"),
         "severity": record.get("severity", "unknown"),
         "status": details.get("status") or ("assigned" if record.get("acknowledged") else "new"),
+        "stage": stage_of(
+            details.get("status") or ("assigned" if record.get("acknowledged") else "new")
+        ),
+        # D'où vient l'équipement : « ci » (lié dans iTop), « manual » (saisi
+        # dans le NOC), « title » (cité dans le titre) ou None (non localisé).
+        "link_source": record.get("link_source"),
         "priority": details.get("priority"),
         "class": details.get("class"),
         "organisation": details.get("organisation"),
@@ -272,8 +338,12 @@ async def list_incidents(
     offset: int = 0,
     organisation: str | None = None,
     node_type: str | None = None,
+    unlocated: bool = False,
 ) -> dict:
     """Incidents iTop ouverts, dans le périmètre.
+
+    `unlocated` : la file des tickets SANS équipement identifiable (AM-19),
+    à rattacher — ceux qu'aucune vue territoriale ne montre.
 
     Les compteurs portent sur TOUS les incidents filtrés ; seule la liste
     est découpée en page (`offset`, `limit`).
@@ -283,8 +353,17 @@ async def list_incidents(
     goals = await _goals(db)
     now = datetime.now(timezone.utc)
     needle = (search or "").strip().casefold()
+    itop = await live_service.source_stream("itop", "alerts")
+    # INC-38 : un délai n'est affirmé que sur des données iTop À JOUR.
+    itop_fresh = bool(itop.get("collected_at")) and not itop.get("stale")
+    stale_reason = (
+        "iTop n'a jamais été lu" if not itop.get("collected_at")
+        else f"données iTop non mises à jour depuis le {itop['collected_at'][:16].replace('T', ' ')} (UTC)"
+    )
 
     rows = []
+    stage_counts: Counter = Counter()
+    link_sources: Counter = Counter()
     # Répartition de TOUS les tickets ouverts, avant le filtre de localité :
     # un écran filtré sur une région doit pouvoir dire combien de tickets il
     # ne montre pas, et pourquoi (ticket sans équipement identifiable).
@@ -296,9 +375,14 @@ async def list_incidents(
         network_by_region[geo_service.locality_of(node or {}, "region")] += 1
         if node is None:
             network_unlocated += 1
-        if scoped_ids is not None and (node is None or node["id"] not in scoped_ids):
+        if unlocated:
+            if node is not None:
+                continue
+        elif scoped_ids is not None and (node is None or node["id"] not in scoped_ids):
             continue
         row = _incident_row(record, node, alerts, index, goals, now)
+        if not itop_fresh:
+            row["sla"] = _freeze_sla(row["sla"], stale_reason)
         if severity and row["severity"] != severity:
             continue
         if needle:
@@ -314,19 +398,21 @@ async def list_incidents(
         # Circuit de traitement compté AVANT le filtre de statut : filtrer
         # sur « Nouveau » ne doit pas faire disparaître les autres étapes.
         status_counts[row["status"]] += 1
-        if status and row["status"] != status:
+        stage_counts[row["stage"]] += 1
+        link_sources[row["link_source"] or "none"] += 1
+        if status and row["status"] != status and row["stage"] != status:
             continue
         rows.append(row)
 
     rank = {sev: i for i, sev in enumerate(SEVERITIES)}
     rows.sort(key=lambda r: r["opened_at"] or "", reverse=True)
     rows.sort(key=lambda r: rank.get(r["severity"], 99))
-    itop = await live_service.source_stream("itop", "alerts")
     # INC-38 : un dépassement de délai n'est affirmé que sur des données
     # iTop À JOUR et pour des tickets qui ont un objectif. Sinon l'écran dit
     # « non évaluable » au lieu d'annoncer « 228 hors délai ».
-    sla_evaluated = sum(1 for r in rows if r["sla"]["ttr_status"] != "no_target")
-    itop_fresh = bool(itop.get("collected_at")) and not itop.get("stale")
+    sla_evaluated = sum(
+        1 for r in rows if r["sla"]["ttr_status"] not in ("no_target", "not_evaluable")
+    )
     located = len(incidents) - network_unlocated
     return {
         "incidents": rows[offset:offset + limit],
@@ -343,9 +429,25 @@ async def list_incidents(
         "critical_unassigned": sum(
             1 for r in rows if r["severity"] == "critical" and not r["agent"]
         ),
-        "sla_breached": sum(1 for r in rows if r["sla"]["ttr_status"] == "breached"),
+        # None, et non 0, quand rien ne permet de l'affirmer.
+        "sla_breached": (
+            sum(1 for r in rows if r["sla"]["ttr_status"] == "breached")
+            if itop_fresh else None
+        ),
         "sla_evaluated": sla_evaluated,
         "sla_evaluable": itop_fresh and sla_evaluated > 0,
+        "sla_reason": (
+            None if itop_fresh and sla_evaluated
+            else stale_reason if not itop_fresh
+            else "aucun ticket ouvert n'a d'objectif de résolution"
+        ),
+        # Cycle harmonisé Nouveau → Affecté → En cours → Résolu (AM-20).
+        "by_stage": [
+            {"stage": key, "label": label, "count": stage_counts.get(key, 0)}
+            for key, label in STAGES if key != "resolved"
+        ],
+        "by_link_source": dict(link_sources),
+        "unlocated_only": unlocated,
         "itop_collected_at": itop.get("collected_at"),
         "itop_stale": bool(itop.get("stale")) or not itop.get("collected_at"),
         "unlocated": sum(1 for r in rows if not r["node_key"]),
@@ -383,7 +485,10 @@ async def list_incidents(
             round(100.0 * located / len(incidents), 1) if incidents else None
         ),
         "network_by_region": sorted(
-            ({"region": name, "count": count} for name, count in network_by_region.items()),
+            ({"region": name, "count": count, "share_pct": (
+                None if name == geo_service.UNKNOWN["region"]
+                else round(100.0 * count / located, 1) if located else None
+            )} for name, count in network_by_region.items()),
             key=lambda item: (item["region"] == geo_service.UNKNOWN["region"], -item["count"]),
         ),
         "by_organisation": [
@@ -406,6 +511,13 @@ async def get_incident(db: Session, key: str) -> dict | None:
     node = index.by_id.get(record.get("node_key") or "")
     row = _incident_row(record, node, alerts, index, await _goals(db),
                         datetime.now(timezone.utc))
+    itop = await live_service.source_stream("itop", "alerts")
+    if not itop.get("collected_at") or itop.get("stale"):
+        row["sla"] = _freeze_sla(
+            row["sla"],
+            "iTop n'a jamais été lu" if not itop.get("collected_at")
+            else "données iTop non mises à jour : le délai ne peut pas être affirmé",
+        )
     supervised = [node, *index.namesakes(node)] if node else []
     # Événement Zabbix à l'origine du ticket (champ ITOP_ZBX_EVENT_FIELD) :
     # le lien certain, là où le rattachement par équipement n'est qu'un
@@ -453,7 +565,39 @@ async def get_incident(db: Session, key: str) -> dict | None:
             for item in supervised
         ],
         "alerts": _related_alerts(node, alerts, index)[:100],
+        # Rattachement saisi dans le NOC (AM-19) et son historique.
+        "link": geo_service.ticket_links(db).get(key),
+        "link_history": _link_history(db, key),
     }
+
+
+def _link_history(db: Session, key: str) -> list[dict]:
+    """Poses et retraits de rattachement d'un ticket, du plus récent au plus
+    ancien, lus dans le journal d'audit."""
+    from app.models import AuditLog, User
+
+    try:
+        entries = (
+            db.query(AuditLog, User.username)
+            .outerjoin(User, User.id == AuditLog.user_id)
+            .filter(AuditLog.target == key)
+            .filter(AuditLog.action.in_(("incident.ci_linked", "incident.ci_unlinked")))
+            .order_by(AuditLog.created_at.desc())
+            .limit(20)
+            .all()
+        )
+    except Exception as exc:  # noqa: BLE001 — l'historique ne doit pas masquer la fiche
+        logger.warning("Historique de rattachement illisible : %s", exc)
+        return []
+    return [
+        {
+            "action": entry.action,
+            "at": entry.created_at.isoformat() if entry.created_at else None,
+            "by": username,
+            "detail": entry.detail or {},
+        }
+        for entry, username in entries
+    ]
 
 
 async def at_risk(
@@ -526,7 +670,9 @@ async def _history(start: datetime, end: datetime) -> list[dict]:
     except history_service.HistoryUnavailable as exc:
         raise IncidentsUnavailable(exc.detail) from exc
     try:
-        tickets = await client.fetch_incident_history(start, end)
+        tickets = await _within_budget(
+            client.fetch_incident_history(start, end), "historique des tickets"
+        )
     except ToolUnavailable as exc:
         raise IncidentsUnavailable(str(exc)) from exc
     serialised = [
@@ -544,6 +690,105 @@ async def _history(start: datetime, end: datetime) -> list[dict]:
     ]
     await store.set_history(fingerprint, serialised, _HISTORY_TTL_S)
     return serialised
+
+
+async def _status_changes(start: datetime, end: datetime) -> list[dict] | None:
+    """Changements de statut iTop sur la période (journal d'historique), avec
+    le même cache court que les tickets. None si iTop ne les fournit pas —
+    jamais une erreur : c'est un enrichissement du temps par étape."""
+    store = get_store()
+    step = _HISTORY_TTL_S
+    raw = f"itop-status|{int(start.timestamp()) // step}|{int(end.timestamp()) // step}"
+    fingerprint = hashlib.sha256(raw.encode()).hexdigest()[:32]
+    cached = await store.get_history(fingerprint)
+    if cached is not None:
+        return cached.get("changes")
+    try:
+        client = history_service._client("itop")
+        fetch = getattr(client, "fetch_status_changes", None)
+        changes = await _within_budget(fetch(start, end), "journal des statuts") if fetch else None
+    except (history_service.HistoryUnavailable, IncidentsUnavailable, ToolUnavailable) as exc:
+        logger.info("Journal des statuts iTop indisponible : %s", exc)
+        changes = None
+    serialised = (
+        [{**change, "at": change["at"].isoformat()} for change in changes]
+        if changes is not None else None
+    )
+    await store.set_history(fingerprint, {"changes": serialised}, _HISTORY_TTL_S)
+    return serialised
+
+
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def stage_times(tickets: list[dict], changes: list[dict] | None) -> dict:
+    """Temps moyen passé dans chaque étape du cycle (AM-20).
+
+    Avec le journal des statuts : durée réelle de chaque passage TERMINÉ
+    (un ticket encore « Affecté » ne compte pas dans « Affecté », sa durée
+    n'est pas connue). Sans lui : Nouveau = affectation − ouverture, puis
+    « Affecté + En cours » = résolution − affectation, en un seul bloc.
+    """
+    labels = dict(STAGES)
+    if changes is not None:
+        by_ticket: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
+        for change in changes:
+            at = _parse(change.get("at"))
+            if at is not None and change.get("ticket_id"):
+                by_ticket[str(change["ticket_id"])].append((at, change.get("to")))
+        spent: dict[str, list[float]] = defaultdict(list)
+        traced = 0
+        for ticket in tickets:
+            opened = _parse(ticket.get("start_date"))
+            moves = sorted(by_ticket.get(str(ticket.get("id")), []))
+            if opened is None or not moves:
+                continue
+            traced += 1
+            per_stage: dict[str, float] = defaultdict(float)
+            current, since = "new", opened
+            for at, status in moves:
+                stage = stage_of(current)
+                if stage in ("new", "assigned", "in_progress") and at > since:
+                    per_stage[stage] += (at - since).total_seconds() / 60
+                current, since = status, at
+            for stage, minutes in per_stage.items():
+                spent[stage].append(minutes)
+        return {
+            "basis": "itop_history",
+            "basis_label": "journal des changements de statut iTop",
+            "tickets_traced": traced,
+            "stages": [
+                {"stage": key, "label": labels[key], "mean_minutes": _mean(spent[key]),
+                 "tickets": len(spent[key])}
+                for key in ("new", "assigned", "in_progress")
+            ],
+        }
+    to_assign = [
+        m for m in (
+            _minutes(_parse(t.get("start_date")), _parse(t.get("assignment_date"))) for t in tickets
+        ) if m is not None and m >= 0
+    ]
+    to_resolve = [
+        m for m in (
+            _minutes(_parse(t.get("assignment_date")), _parse(t.get("resolution_date")))
+            for t in tickets
+        ) if m is not None and m >= 0
+    ]
+    return {
+        "basis": "dates",
+        "basis_label": (
+            "dates d'affectation et de résolution iTop : « Affecté » et « En cours » "
+            "ne sont pas séparables sans le journal des statuts"
+        ),
+        "tickets_traced": None,
+        "stages": [
+            {"stage": "new", "label": labels["new"], "mean_minutes": _mean(to_assign),
+             "tickets": len(to_assign)},
+            {"stage": "assigned+in_progress", "label": "Affecté + En cours",
+             "mean_minutes": _mean(to_resolve), "tickets": len(to_resolve)},
+        ],
+    }
 
 
 _SLT_UNIT_MINUTES = {"minutes": 1, "minute": 1, "hours": 60, "hour": 60, "days": 1440, "day": 1440}
@@ -567,7 +812,7 @@ async def contract_targets() -> dict:
     except history_service.HistoryUnavailable as exc:
         raise IncidentsUnavailable(exc.detail) from exc
     try:
-        raw = await client.fetch_sla_targets()
+        raw = await _within_budget(client.fetch_sla_targets(), "contrats SLT")
     except ToolUnavailable as exc:
         # Module iTop des contrats absent : pas une panne, une instance sans SLT.
         if getattr(client, "_is_unknown_class", lambda _exc: False)(exc):
@@ -634,13 +879,16 @@ async def incident_history(
 
     nodes, _alerts, _incidents, index = await geo_service.snapshot(db)
     scoped_ids = geo_service.scope_ids(nodes, region, province, site, organisation, node_type)
+    links = geo_service.ticket_links(db)
     goals = await _goals(db)
     needle = (search or "").strip().casefold()
 
     rows = []
     for ticket in tickets:
         ci = (ticket.get("cis") or [{}])[0] if ticket.get("cis") else {}
-        node = index.find("itop", ci.get("ref"), ci.get("name"))
+        node, _source = geo_service.locate_ticket(
+            index, f"itop:{ticket.get('id')}", ticket.get("cis"), links
+        )
         if scoped_ids is not None and (node is None or node["id"] not in scoped_ids):
             continue
         sev = ticket.get("severity") or normalise_severity("itop", ticket.get("priority"))
@@ -755,6 +1003,7 @@ async def sla_by_group(
 
     nodes, _alerts, _incidents, index = await geo_service.snapshot(db)
     scoped_ids = geo_service.scope_ids(nodes, region, province, site, organisation, node_type)
+    links = geo_service.ticket_links(db)
     goals = await _goals(db)
     now = datetime.now(timezone.utc)
 
@@ -770,7 +1019,9 @@ async def sla_by_group(
 
     for ticket in tickets:
         ci = (ticket.get("cis") or [{}])[0] if ticket.get("cis") else {}
-        node = index.find("itop", ci.get("ref"), ci.get("name"))
+        node, _source = geo_service.locate_ticket(
+            index, f"itop:{ticket.get('id')}", ticket.get("cis"), links
+        )
         if scoped_ids is not None and (node is None or node["id"] not in scoped_ids):
             continue
         severity = ticket.get("severity") or normalise_severity("itop", ticket.get("priority"))
@@ -929,12 +1180,15 @@ async def incident_kpis(
     end = end_at or now
     start = start_at or (end - timedelta(days=days))
     tickets = await _history(start, end)
+    changes = await _status_changes(start, now)
 
     nodes, _alerts, _incidents, index = await geo_service.snapshot(db)
     scoped_ids = geo_service.scope_ids(nodes, region, province, site, organisation, node_type)
+    links = geo_service.ticket_links(db)
     goals = await _goals(db)
 
     breaches: list[dict] = []
+    scoped_tickets: list[dict] = []
     total = resolved = reopened = 0
     by_severity: Counter = Counter()
     causes: Counter = Counter()
@@ -948,9 +1202,12 @@ async def incident_kpis(
 
     for ticket in tickets:
         ci = (ticket.get("cis") or [{}])[0] if ticket.get("cis") else {}
-        node = index.find("itop", ci.get("ref"), ci.get("name"))
+        node, _source = geo_service.locate_ticket(
+            index, f"itop:{ticket.get('id')}", ticket.get("cis"), links
+        )
         if scoped_ids is not None and (node is None or node["id"] not in scoped_ids):
             continue
+        scoped_tickets.append(ticket)
         severity = ticket.get("severity") or normalise_severity("itop", ticket.get("priority"))
         status = ticket.get("status")
         is_resolved = bool(ticket.get("resolution_date"))
@@ -1056,6 +1313,8 @@ async def incident_kpis(
         "by_severity": {sev: by_severity.get(sev, 0) for sev in SEVERITIES},
         "reopened": reopened,
         "reopened_pct": round(100.0 * reopened / total, 1) if total else None,
+        # Temps moyen par étape du cycle harmonisé (AM-20).
+        "stage_times": stage_times(scoped_tickets, changes),
         "recurrent_threshold": RECURRENT_MIN_TICKETS,
         "recurrent_nodes": len(recurrent),
         "recurrent_incidents": sum(item["incidents"] for item in recurrent),
@@ -1097,3 +1356,69 @@ async def incident_kpis(
             key=lambda row: (-row["incidents"], row["organisation"]),
         )[:15],
     }
+
+
+# ---------------------------------------------------------------------------
+# Rattachement manuel ticket -> équipement (AM-19)
+# ---------------------------------------------------------------------------
+class LinkRefused(ValueError):
+    """Rattachement impossible : la raison est destinée à l'utilisateur."""
+
+    def __init__(self, status: int, message: str):
+        self.status = status
+        super().__init__(message)
+
+
+async def link_ticket(db: Session, key: str, node_id: str, note: str | None, actor) -> dict:
+    """Rattache un ticket iTop ouvert à un équipement connu du NOC.
+
+    Refusé si iTop lie déjà le ticket à un CI reconnu : la correction se fait
+    alors dans iTop, le NOC ne contredit pas la CMDB. Renvoie le détail
+    « avant / après » à journaliser.
+    """
+    from app.models import TicketLink
+
+    _nodes, _alerts, incidents, index = await geo_service.snapshot(db)
+    record = next((item for item in incidents if item["key"] == key), None)
+    if record is None:
+        raise LinkRefused(404, "Ticket introuvable parmi les tickets iTop ouverts")
+    if record.get("link_source") == "ci":
+        raise LinkRefused(
+            409, "Ce ticket est déjà lié à un équipement (CI) dans iTop : corrigez le lien dans iTop."
+        )
+    node = index.by_id.get(node_id)
+    if node is None:
+        raise LinkRefused(404, "Équipement inconnu du NOC")
+    previous = db.query(TicketLink).filter(TicketLink.ticket_key == key).one_or_none()
+    before = {"node_id": previous.node_id, "node_name": previous.node_name} if previous else None
+    if previous is None:
+        previous = TicketLink(ticket_key=key)
+        db.add(previous)
+    previous.node_id = node["id"]
+    previous.node_name = node.get("name")
+    previous.note = (note or "").strip() or None
+    previous.created_by = getattr(actor, "id", None)
+    previous.created_at = datetime.now(timezone.utc)
+    db.commit()
+    geo_service.invalidate_ticket_links()
+    return {
+        "ticket": record.get("ticket_ref") or key,
+        "node": {"from": (before or {}).get("node_name"), "to": node.get("name")},
+        "node_id": node["id"],
+        "previous_source": record.get("link_source"),
+        "note": previous.note,
+    }
+
+
+def unlink_ticket(db: Session, key: str) -> dict | None:
+    """Retire le rattachement manuel d'un ticket ; None s'il n'y en avait pas."""
+    from app.models import TicketLink
+
+    link = db.query(TicketLink).filter(TicketLink.ticket_key == key).one_or_none()
+    if link is None:
+        return None
+    detail = {"node": {"from": link.node_name, "to": None}, "node_id": link.node_id}
+    db.delete(link)
+    db.commit()
+    geo_service.invalidate_ticket_links()
+    return detail

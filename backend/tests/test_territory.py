@@ -123,6 +123,39 @@ def _patch_snapshot(monkeypatch, nodes=NODES, records=RECORDS):
     monkeypatch.setattr(live_service, "snapshot_age_s", zero)
     monkeypatch.setattr(live_service, "is_stale", fresh)
 
+    # Collecte iTop à jour : les délais sont évaluables (INC-38).
+    async def itop_stream(_tool, _stream):
+        return {"collected_at": datetime.now(timezone.utc).isoformat(), "stale": False}
+
+    async def no_changes(_start, _end):
+        return None
+
+    monkeypatch.setattr(live_service, "source_stream", itop_stream)
+    monkeypatch.setattr(incident_service, "_status_changes", no_changes)
+    monkeypatch.setattr(geo_service, "_links_cache", None)
+
+    # Toutes les sources ont déjà livré leurs flux : sans ce correctif, le
+    # test lisait les métadonnées du Redis RÉEL quand il en trouvait un
+    # (conteneur de la stack) et masquait les décomptes d'iTop (mask_unread).
+    async def all_read(_stream, _tools):
+        return False
+
+    monkeypatch.setattr(live_service, "never_read", all_read)
+
+
+def test_breakdown_masks_counts_of_a_source_never_read(monkeypatch):
+    """Un iTop jamais lu donne « — » (None), jamais 0 incident."""
+    _patch_snapshot(monkeypatch)
+
+    async def itop_unread(_stream, tools):
+        return tools == ("itop",)
+
+    monkeypatch.setattr(live_service, "never_read", itop_unread)
+    national = asyncio.run(geo_service.breakdown(None))
+    assert national["totals"]["incidents"] is None
+    assert all(row.get("incidents") is None for row in national["rows"])
+    assert national["totals"]["alerts"] is not None
+
 
 def test_locality_helpers_ignore_accents_and_read_group_conventions():
     assert locality_key("KUILSÉ") == locality_key("Kuilse")
@@ -389,3 +422,14 @@ def test_site_spelling_variants_are_reported():
         {"key": "ZORGHO", "names": ["Zorgho", "Zôrgho"], "nodes": 3},
         {"key": "BOUSSE", "names": ["Bousse", "Boussé"], "nodes": 2},
     ]
+
+
+def test_site_sheet_lists_missing_facilities_without_inventing_them(monkeypatch):
+    """AM-14 / KPI-25 : énergie, température, PTP, contacts — annoncés, jamais estimés."""
+    _patch_snapshot(monkeypatch)
+    sheet = asyncio.run(geo_service.site_detail(None, "Ouaga DGI"))
+    facilities = {item["key"]: item for item in sheet["facilities"]}
+    assert set(facilities) == {"power", "temperature", "ptp", "contacts"}
+    for item in facilities.values():
+        assert item["value"] is None and item["available"] is False and item["missing"]
+    assert sheet["region"] and sheet["kpis"]["nodes"] >= 1

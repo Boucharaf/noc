@@ -182,6 +182,26 @@ create_rest_user() {
     || log "ATTENTION : le compte de service « ${REST_USER} » n'a pas pu être créé ; le collecteur retombera sur le compte d'administration"
 }
 
+# Le compte d'ADMINISTRATION reçoit lui aussi « REST Services User ». Ce n'est
+# pas pour le collecteur (qui lit avec le compte de service ci-dessus), mais
+# pour le provisionnement du laboratoire (`docker compose --profile provision
+# run --rm provision`), qui ÉCRIT dans la CMDB (organisation, localité, CI) et
+# passe donc par l'API avec ce compte. Sans ce profil, iTop répond « This user
+# is not authorized to use the web services » et le provisionnement échoue.
+#
+# Image de LABORATOIRE seulement : en production, le compte d'administration
+# de l'agence n'a pas à ouvrir l'API REST. ITOP_ADMIN_REST=false le désactive.
+grant_admin_rest() {
+  [ "${ITOP_ADMIN_REST:-true}" = "true" ] || { log "ITOP_ADMIN_REST=false — API REST non ouverte au compte « ${ADMIN_USER} »"; return 0; }
+  local script=${ITOP_REST_USER_SCRIPT:-/usr/local/share/itop/create-rest-user.php}
+  [ -f "$script" ] || { log "ATTENTION : ${script} introuvable — API REST non ouverte au compte « ${ADMIN_USER} »"; return 0; }
+  # Le script n'AJOUTE que les profils manquants : les profils
+  # d'administration du compte sont conservés.
+  runuser -u www-data -- php "$script" "$ADMIN_USER" "$ADMIN_PASSWORD" "REST Services User" 2>&1 \
+      | sed 's/^/[admin-rest] /' \
+    || log "ATTENTION : profil « REST Services User » non ajouté à « ${ADMIN_USER} » ; le provisionnement du laboratoire échouera"
+}
+
 # ─────────────────────────── tâches de fond ───────────────────────────
 # iTop confie à cron.php ses traitements différés : calcul des échéances SLA,
 # notifications, purge des sessions. Sans lui, un ticket ne franchit jamais ses
@@ -218,6 +238,7 @@ fi
 # ajouté à la liste après coup finit par être appliqué — sinon il faudrait
 # réinstaller iTop de zéro pour corriger une habilitation.
 create_rest_user
+grant_admin_rest
 
 start_cron
 

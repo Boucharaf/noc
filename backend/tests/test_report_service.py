@@ -127,3 +127,29 @@ def test_report_files_are_rendered(monkeypatch, tmp_path, renderer):
 
     assert path.endswith((".pdf", ".docx"))
     assert (tmp_path / path.split("\\")[-1].split("/")[-1]).stat().st_size > 1000
+
+
+def test_missing_values_are_named_never_a_bare_dash():
+    """Un « — » ne dit pas pourquoi la valeur manque ; le rapport le dit."""
+    data = {
+        "sla": {"totals": {}, "by_severity": [{"severity": "critical", "incidents": 0}], "targets": {}},
+        "incidents": {"total": 0, "resolved": 0, "cause_available": False, "breaches": [
+            {"ref": None, "node_name": None, "severity": "high", "ttr_minutes": 10,
+             "target_minutes": 5, "overrun_minutes": 5},
+        ]},
+        "monthly": {"current": {"availability_pct": 97.5}, "previous": {}, "delta": {}},
+    }
+    rows = dict(report_service.incident_rows(data))
+    assert rows["Taux de résolution"] == "Non évaluable (aucun ticket)"
+    assert rows["Délai moyen de résolution (MTTR)"] == "Non évaluable (aucun ticket résolu)"
+    assert rows["Incidents résolus sans cause identifiée"] == "Non publié par iTop"
+    assert report_service.severity_rows(data)[0][4] == "Sans objectif"
+    assert report_service.breach_rows(data)[0][:2] == ["Non renseigné", "Non renseigné"]
+    availability = report_service.monthly_rows(data)[0]
+    assert availability[1:] == ["97,50 %", "Aucune donnée", "Non comparable"]
+    every_cell = [
+        cell for table in (report_service.incident_rows(data), report_service.severity_rows(data),
+                           report_service.breach_rows(data), report_service.monthly_rows(data))
+        for row in table for cell in row
+    ]
+    assert "—" not in every_cell

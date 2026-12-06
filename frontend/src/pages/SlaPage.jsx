@@ -14,7 +14,7 @@ import { Modal } from "../components/ui/Overlay";
 import { PageHeader } from "../components/layout/TopBar";
 import { LoadingState, QueryBoundary } from "../components/ui/States";
 import { SeverityBadge } from "../components/ui/Badge";
-import { decimal, duration, num, pct } from "../lib/format";
+import { periodBasis, pluralS, decimal, duration, num, pct, MISSING } from "../lib/format";
 import { LEVEL } from "../lib/locality";
 import { availabilityColor, classHint, thresholdTarget, severityMeta } from "../lib/vocabulary";
 import { errorMessage } from "../api/client";
@@ -29,6 +29,7 @@ import {
 } from "../hooks/queries";
 import { scopeLabel, useScopeStore } from "../store/scope";
 import { usePermission } from "../hooks/useSession";
+import Term from "../components/ui/Term";
 
 /**
  * Engagements de service — mesurés sur les INCIDENTS iTop.
@@ -51,44 +52,44 @@ const GROUPS = ["region", "province", "site", "node"].map((value) => ({
 function delayHint(count, median, total) {
   if (count == null) return undefined;
   if (!count) return "aucun ticket daté dans iTop";
-  return `sur ${num(count)}/${num(total)} ticket(s) · médiane ${duration(median)}`;
+  return `sur ${num(count)}/${num(total)} ticket${pluralS(total)} · médiane ${duration(median)}`;
 }
 
-const dateShort = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { timeZone: "Africa/Ouagadougou" }) : "—");
+const dateShort = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { timeZone: "Africa/Ouagadougou" }) : MISSING.noData);
 
 /**
  * MTTA, MTTD, MTTR et MTBF techniques (AM-10, KPI-04 à KPI-07, KPI-29).
  * Pannes = épisodes continus du journal historique (INC-39), pas alertes.
  */
 function TechnicalReliability({ days, period }) {
-  const overview = useOverview();
-  const history = useHistoryRanking({ kind: "node", days, limit: 1 });
+  // INC-34 : le MTTA suit la période de la barre, comme les autres tuiles.
+  const overview = useOverview({ mttaDays: days });
+  const history = useHistoryRanking({ kind: "node", days, hours: useWindowStore((s) => s.hours), limit: 1 });
   const h = history.data?.available ? history.data : null;
   const o = overview.data;
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-      <Stat
+      <Stat query={history}
         label="Disponibilité"
         value={h?.average_pct == null ? "Non évaluable" : pct(h.average_pct, 2)}
         color={availabilityColor(h?.average_pct)}
         target={thresholdTarget("access")}
         hint={
           h
-            ? `${num(h.subjects)} équipement(s) supervisés${
-                h.basis?.unsupervised ? ` · ${num(h.basis.unsupervised)} non supervisé(s) à part` : ""
+            ? `${num(h.subjects)} équipement${pluralS(h.subjects)} supervisé${pluralS(h.subjects)}${
+                h.basis?.unsupervised ? ` · ${num(h.basis.unsupervised)} non supervisé${pluralS(h.basis.unsupervised)} à part` : ""
               }${classHint(h.classes) ? ` · ${classHint(h.classes)}` : ""}`
             : "journal historique indisponible"
         }
-        footer={`${period} · journal historique`}
+        footer={periodBasis(h?.basis) ?? `${period} · journal historique`}
         sources="fleet"
       />
-      <Stat
+      <Stat query={overview}
         label="MTTA alertes"
         value={duration(o?.alerts_mtta_minutes)}
-        hint={o?.alerts_mtta_count ? `sur ${num(o.alerts_mtta_count)} alerte(s) acquittée(s)` : "aucune alerte acquittée datée"}
+        hint={o?.alerts_mtta_count ? `sur ${num(o.alerts_mtta_count)} alerte${pluralS(o.alerts_mtta_count)} acquittée${pluralS(o.alerts_mtta_count)}` : "aucune alerte acquittée datée"}
         target="critique < 15 min"
-        help="Mean Time To Acknowledge : délai moyen entre la détection d'une alerte et sa prise en compte (acquittement) dans l'outil. Calculé sur les alertes acquittées des 30 derniers jours, résolues ou non, d'après le journal du NOC ; tant que le journal est vide, sur les seules alertes actives. Sans date de l'outil, l'acquittement est daté du cycle de collecte qui le constate."
-        footer={o?.alerts_mtta_basis === "journal" ? "30 jours · journal historique" : "instantané · alertes actives"}
+        footer={o?.alerts_mtta_basis === "journal" ? `${period} · journal historique` : "instantané · alertes actives"}
         sources="alerts"
       />
       <Stat
@@ -96,27 +97,24 @@ function TechnicalReliability({ days, period }) {
         value="Non mesurable"
         color="var(--ink-3)"
         hint="heure réelle de début de panne inconnue"
-        help="Mean Time To Detect : délai entre le début RÉEL d'une panne et sa détection. Aucun outil ne publie l'heure réelle de début : l'heure de détection est la seule connue. Mesurable plus tard si une source (sondes, journaux d'équipement) fournit l'heure de la coupure."
-        footer="—"
+        footer="non calculé · aucune source"
       />
-      <Stat
+      <Stat query={history}
         label="MTTR équipements"
         value={duration(h?.mttr_minutes)}
-        hint={h ? `${num(h.failures)} panne(s) sur ${num(h.subjects)} équipement(s)` : "journal historique indisponible"}
-        help="Durée moyenne d'une panne d'équipement, de la coupure au rétablissement, sur les pannes closes. Une panne = un épisode continu : les coupures rapprochées sont fusionnées."
+        hint={h ? `${num(h.failures)} panne${pluralS(h.failures)} sur ${num(h.subjects)} équipement${pluralS(h.subjects)}` : "journal historique indisponible"}
         footer={`${period} · journal historique`}
       />
       <Stat
         label="MTBF équipements"
-        value={h?.mtbf_hours != null ? duration(h.mtbf_hours * 60) : "—"}
-        help="Temps moyen de bon fonctionnement entre deux pannes : temps en service ÷ nombre de pannes (épisodes). Plus il est élevé, plus le parc est fiable."
+        query={history}
+        value={h?.mtbf_hours != null ? duration(h.mtbf_hours * 60) : history.data && !history.data.available ? MISSING.building : MISSING.notEvaluable}
         footer={`${period} · journal historique`}
       />
-      <Stat
+      <Stat query={history}
         label="Pannes (épisodes)"
         value={num(h?.failures)}
         hint={h?.subjects ? `≈ ${decimal(h.failures / h.subjects, 1)} par équipement` : undefined}
-        help="Nombre d'épisodes continus d'indisponibilité confirmée. Plusieurs alertes d'un même épisode comptent pour une seule panne."
         footer={`${period} · journal historique`}
       />
     </div>
@@ -196,23 +194,23 @@ export default function SlaPage() {
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <Stat
+        <Stat query={sla}
           sources="sla"
           label="Respect des SLA"
           value={pct(totals?.compliance_pct, 1)}
           color={complianceColor(totals?.compliance_pct)}
           target="≥ 95 %"
-          hint={`sur ${num(totals?.evaluated)} incident(s) évalué(s)${
+          hint={`sur ${num(totals?.evaluated)} incident${pluralS(totals?.evaluated)} évalué${pluralS(totals?.evaluated)}${
             totals?.sla_basis?.itop
-              ? ` · ${num(totals.sla_basis.itop)} mesuré(s) par iTop${
+              ? ` · ${num(totals.sla_basis.itop)} mesuré${pluralS(totals.sla_basis.itop)} par iTop${
                   totals.sla_basis.noc ? `, ${num(totals.sla_basis.noc)} par le NOC` : ""
                 }`
               : ""
           }`}
           gauge={{ value: totals?.compliance_pct, target: 95, max: 100 }}
-          help="Part des incidents résolus dans leur délai, parmi les incidents évalués : résolus avec un objectif, ou encore ouverts mais déjà hors délai. Quand iTop mesure le délai (seuils du contrat, chronomètre arrêté pendant l'attente et hors heures de couverture), c'est son verdict qui compte ; sinon le NOC compare le temps écoulé à ses objectifs."
+          help="Quand iTop mesure le délai (seuils du contrat, chronomètre arrêté pendant l'attente et hors heures de couverture), c'est son verdict qui compte ; sinon le NOC compare le temps écoulé à ses objectifs."
         />
-        <Stat
+        <Stat query={sla}
           label="SLA dépassés"
           value={num(totals?.breached)}
           color={totals?.breached ? "var(--sev-critical)" : "var(--state-up)"}
@@ -221,25 +219,21 @@ export default function SlaPage() {
             { key: "breached", label: "Dépassés", value: totals?.breached ?? 0, color: "var(--sev-critical)" },
             { key: "running", label: "En cours", value: totals?.running ?? 0, color: "var(--accent)" },
           ]}
-          help="Incidents résolus après leur objectif, ou encore ouverts alors que l'objectif est déjà dépassé."
         />
-        <Stat label="Incidents" value={num(totals?.incidents)} hint={`${num(totals?.resolved)} résolus`} />
-        <Stat
+        <Stat query={sla} label="Incidents" value={num(totals?.incidents)} hint={`${num(totals?.resolved)} résolus`} />
+        <Stat query={sla}
           label="En cours, dans les délais"
           value={num(totals?.running)}
           hint="pas encore évalués"
-          help="Incidents encore ouverts dont l'objectif n'est pas atteint : ils peuvent encore être tenus, ils ne comptent pas dans le taux."
         />
-        <Stat
+        <Stat query={sla}
           label="Prise en charge moy."
           value={duration(totals?.mtto_minutes)}
-          help="TTO : temps entre l'ouverture du ticket et son affectation à un agent dans iTop."
           hint={delayHint(totals?.tto_count, totals?.median_tto_minutes, totals?.incidents)}
         />
-        <Stat
+        <Stat query={sla}
           label="Résolution moy."
           value={duration(totals?.mttr_minutes)}
-          help="TTR : temps entre l'ouverture du ticket et sa résolution dans iTop."
           hint={delayHint(totals?.ttr_count, totals?.median_ttr_minutes, totals?.incidents)}
         />
       </div>
@@ -252,7 +246,7 @@ export default function SlaPage() {
 
       {sla.data && (
         <div className="grid grid-cols-12 gap-2 items-start">
-          <Panel
+          <Panel scope={{ period: "window" }}
             title="Évolution du respect des SLA"
             subtitle="par semaine d'ouverture des tickets · ligne pointillée : objectif 95 %"
             className="col-span-12 lg:col-span-7"
@@ -281,7 +275,7 @@ export default function SlaPage() {
               />
             )}
           </Panel>
-          <Panel
+          <Panel scope={{ period: "window" }}
             title="Délais de résolution"
             subtitle="rapportés à l'objectif de chaque gravité"
             className="col-span-12 lg:col-span-5"
@@ -290,7 +284,7 @@ export default function SlaPage() {
               height={190}
               horizontal
               labels={(sla.data.ttr_distribution ?? []).map((b) => b.label)}
-              valueFormatter={(value) => `${num(value)} ticket(s)`}
+              valueFormatter={(value) => `${num(value)} ticket${pluralS(value)}`}
               series={[
                 {
                   label: "Tickets",
@@ -308,7 +302,7 @@ export default function SlaPage() {
         </div>
       )}
 
-      <Panel
+      <Panel scope={{ period: "window" }}
         title="Respect des SLA par"
         actions={
           <Segmented ariaLabel="Regroupement" options={GROUPS} value={groupBy} onChange={setGroupBy} />
@@ -319,7 +313,7 @@ export default function SlaPage() {
         <SlaBreakdown query={sla} groupBy={groupBy} onSelect={drill} maxHeight={420} />
       </Panel>
 
-      <Panel title="Par gravité" subtitle="objectifs de prise en charge (TTO) et de résolution (TTR)" flush>
+      <Panel scope={{ period: "window" }} title="Par gravité" subtitle="objectifs de prise en charge (TTO) et de résolution (TTR)" flush>
         <QueryBoundary query={sla} compact slowMessage="iTop indisponible ou très lent — données SLA non disponibles." empty={(d) => !d?.by_severity?.length} emptyMessage="Aucun incident sur la période">
           {(data) => (
             <table className="tbl">
@@ -328,9 +322,9 @@ export default function SlaPage() {
                   <th style={{ width: 100 }}>Gravité</th>
                   <th style={{ textAlign: "right" }}>Incidents</th>
                   <th style={{ textAlign: "right" }}>Résolus</th>
-                  <th style={{ textAlign: "right" }}>TTO moyen</th>
+                  <th style={{ textAlign: "right" }}><Term name="TTO">TTO moyen</Term></th>
                   <th style={{ textAlign: "right" }}>Objectif TTO</th>
-                  <th style={{ textAlign: "right" }}>TTR moyen</th>
+                  <th style={{ textAlign: "right" }}><Term name="TTR">TTR moyen</Term></th>
                   <th style={{ textAlign: "right" }}>Objectif TTR</th>
                   <th style={{ textAlign: "right" }}>Respect</th>
                   <th style={{ textAlign: "right" }}>Dépassés</th>
@@ -425,7 +419,7 @@ function ContractPanel({ goals }) {
     noc != null && itop != null && Math.round(noc) !== Math.round(itop);
 
   return (
-    <Panel
+    <Panel scope={{ period: "référentiel", place: "Tout le réseau" }}
       title="Contrat iTop (SLT)"
       subtitle="engagements déclarés dans iTop, comparés aux objectifs du NOC"
       flush
@@ -445,9 +439,9 @@ function ContractPanel({ goals }) {
             <thead>
               <tr>
                 <th style={{ width: 100 }}>Gravité</th>
-                <th style={{ textAlign: "right" }}>TTO iTop</th>
+                <th style={{ textAlign: "right" }}><Term name="TTO">TTO iTop</Term></th>
                 <th style={{ textAlign: "right" }}>TTO NOC</th>
-                <th style={{ textAlign: "right" }}>TTR iTop</th>
+                <th style={{ textAlign: "right" }}><Term name="TTR">TTR iTop</Term></th>
                 <th style={{ textAlign: "right" }}>TTR NOC</th>
               </tr>
             </thead>

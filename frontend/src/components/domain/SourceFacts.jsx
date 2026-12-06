@@ -77,7 +77,7 @@ export default function SourceFacts({ details }) {
   );
   if (!sources.length) return null;
   return (
-    <Panel title="Fiche technique" subtitle="inventaire, disponibilité et interfaces, par outil">
+    <Panel scope={{ period: "live", place: "cet équipement" }} title="Fiche technique" subtitle="inventaire, disponibilité et interfaces, par outil">
       <div className="space-y-3">
         {sources.map(([tool, facts]) => (
           <section key={tool}>

@@ -1,9 +1,11 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, HelpCircle } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { DASH } from "../../lib/format";
+import { DASH, MISSING } from "../../lib/format";
+import HelpTip from "./HelpTip";
 import SourceWarning from "./SourceWarning";
-import { helpFor } from "../../lib/glossary";
+import { glossaryEntry } from "../../lib/glossary";
+import { updatedAtOf } from "../../lib/queryMeta";
 
 /**
  * Tuile d'indicateur.
@@ -28,7 +30,13 @@ import { helpFor } from "../../lib/glossary";
  *               de tendance si `delta` n'est pas fourni ;
  *   `breakdown` segments { key, label, value, color } — barre de
  *               répartition, le « pourquoi » d'un chiffre ;
- *   `help`      définition affichée au survol du « ? ».
+ *   `help`      définition affichée au survol ou au focus du « ? ».
+ *
+ * Chargement (INC-36, AM-36) : `query` (une requête react-query) ou
+ * `loading`. Pendant le premier chargement, la valeur est un squelette de la
+ * taille du chiffre : la tuile ne saute pas et n'affiche ni « — » ni un
+ * « Non évaluable » qui ne serait pas encore établi. Si la requête échoue
+ * sans donnée en cache : « Échec du chargement ».
  */
 function Gauge({ value, target, max = 100, color = "var(--accent)" }) {
   const clamp = (v) => Math.min(100, Math.max(0, (100 * v) / max));
@@ -84,6 +92,21 @@ function MiniSpark({ values, color }) {
   );
 }
 
+/**
+ * Période des chiffres d'une tuile, lue dans son pied (« 24 h · iTop »,
+ * « … · du 01/11/2026 00:00 au 25/11/2026 10:42 · … ») quand il la donne.
+ */
+function periodFromFooter(footer) {
+  if (typeof footer !== "string") return undefined;
+  const parts = footer.split(" · ");
+  const range = parts.find((part) => /^du .+ au .+$/.test(part));
+  if (range) return range;
+  const first = parts[0];
+  return first && !/équip|supervis|^KPI-/.test(first) && /\d|instantan|mois|jour|semaine|heure|période/.test(first)
+    ? first
+    : undefined;
+}
+
 function sparkDelta(values) {
   const points = (values ?? []).filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
   return points.length >= 2 ? points.at(-1) - points[0] : null;
@@ -112,10 +135,39 @@ export default function Stat({
   footer,
   // Tuile mise en avant (Santé réseau, zone Z2) : fond marine ANPTIC.
   emphasis = false,
+  query,
+  loading = false,
+  // Aide : période et mise à jour, quand le pied de tuile et la requête ne
+  // suffisent pas à les donner.
+  period,
+  updatedAt,
 }) {
+  const pending = loading || Boolean(query?.isLoading);
+  const failed = !pending && Boolean(query?.isError) && query?.data === undefined;
+  if (pending || failed) {
+    value = failed ? MISSING.loadFailed : value;
+    hint = failed ? "Le NOC n'a pas pu obtenir cette donnée ; elle s'affichera à la prochaine actualisation." : undefined;
+    delta = null;
+    spark = undefined;
+    gauge = undefined;
+    breakdown = undefined;
+    target = pending ? undefined : target;
+  }
   // INC-37 / AM-24 : chaque indicateur a son « ? », lu dans le glossaire
   // quand l'écran n'en fournit pas.
-  help = help ?? helpFor(label);
+  // Fiche du glossaire ; une aide propre à l'écran (`help`) s'y ajoute en
+  // remarque, ou tient lieu de fiche (objet) — KPI du référentiel.
+  const base = glossaryEntry(label);
+  const entry =
+    help && typeof help === "object"
+      ? help
+      : base
+        ? help
+          ? { ...base, note: help }
+          : base
+        : help
+          ? { definition: help }
+          : undefined;
   if ((delta === null || delta === undefined) && spark) {
     delta = sparkDelta(spark);
     // INC-34 : la série couvre la période affichée, pas forcément 24 h.
@@ -135,7 +187,7 @@ export default function Stat({
 
   // Maquette : un verdict en mots (« Non évaluable », « Non mesuré ») n'est
   // pas un chiffre — plus petit et atténué, pour ne pas crier un faux KPI.
-  const textual = typeof value === "string" && !/\d/.test(value) && value !== DASH;
+  const textual = !pending && typeof value === "string" && !/\d/.test(value) && value !== DASH;
   const valueSize = textual ? (compact ? 15 : 19) : compact ? 24 : 32;
 
   const body = (
@@ -147,11 +199,12 @@ export default function Stat({
         >
           {label}
         </span>
-        {help && (
-          <span className="shrink-0 cursor-help" title={help} style={{ color: "var(--ink-3)" }}>
-            <HelpCircle size={13} aria-label={help} />
-          </span>
-        )}
+        <HelpTip
+          entry={entry}
+          label={typeof label === "string" ? label : undefined}
+          period={period ?? periodFromFooter(footer)}
+          updatedAt={updatedAt ?? updatedAtOf(query)}
+        />
         {status && (
           <span
             className="dot"
@@ -171,9 +224,20 @@ export default function Stat({
             overflowWrap: "anywhere",
           }}
         >
-          {value ?? DASH}
+          {pending ? (
+            <>
+              <span
+                className="skeleton stat-value-skeleton align-middle"
+                style={{ height: Math.round(valueSize * 0.8) }}
+                aria-hidden="true"
+              />
+              <span className="sr-only">Chargement…</span>
+            </>
+          ) : (
+            value ?? MISSING.noData
+          )}
         </span>
-        {unit && (
+        {unit && !pending && !failed && (
           <span className="text-[14px] font-medium" style={{ color: "var(--ink-3)" }}>
             {unit}
           </span>
@@ -210,7 +274,7 @@ export default function Stat({
               style={{ color: deltaColor }}
               title={deltaLabel ?? "Variation vs mois précédent"}
             >
-              <DeltaIcon size={10} />
+              <DeltaIcon size={10} aria-hidden="true" />
               {Math.abs(numericDelta).toLocaleString("fr-FR", {
                 maximumFractionDigits: 2,
               })}
@@ -239,14 +303,19 @@ export default function Stat({
 
   const className = `panel stat-tile ${compact ? "compact" : ""} min-w-0 ${
     emphasis ? "stat-emphasis" : ""
-  } ${to ? "hover:border-[var(--accent)] transition-colors" : ""}`;
+  } ${to ? "has-link hover:border-[var(--accent)] transition-colors" : ""}`;
 
-  return to ? (
-    <Link to={to} className={className} style={{ textDecoration: "none", color: "inherit" }}>
+  return (
+    <div className={className} aria-busy={pending || undefined}>
+      {to && (
+        <Link
+          to={to}
+          className="stat-link"
+          aria-label={`${typeof label === "string" ? label : "Indicateur"} : voir le détail`}
+        />
+      )}
       {body}
-    </Link>
-  ) : (
-    <div className={className}>{body}</div>
+    </div>
   );
 }
 
@@ -318,7 +387,7 @@ export function DefRow({ label, children, mono = false }) {
       >
         {label}
       </span>
-      <span className={`text-[12.5px] min-w-0 ${mono ? "num" : ""}`}>{children ?? DASH}</span>
+      <span className={`text-[12.5px] min-w-0 ${mono ? "num" : ""}`}>{children ?? MISSING.notProvided}</span>
     </div>
   );
 }

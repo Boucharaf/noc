@@ -15,7 +15,8 @@ from app.services import audit_service
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
 # Miroir de PERMISSIONS.VIEW_AUDIT dans frontend/src/lib/permissions.js.
-_VIEW_AUDIT = ("chef_noc", "directeur")
+# Chef NOC seul : c'est lui qui gère les comptes et répond de leurs actions.
+_VIEW_AUDIT = ("chef_noc",)
 
 
 @router.get("")

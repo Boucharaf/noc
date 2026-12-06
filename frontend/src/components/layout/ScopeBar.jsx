@@ -1,12 +1,14 @@
-import { CalendarRange, MapPinned, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { CalendarRange, History, MapPinned, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import SitePicker from "./SitePicker";
 import { PeriodPicker } from "./TopBar";
 import { SearchField, Segmented } from "../ui/Controls";
 import { monthLabel, num } from "../../lib/format";
 import { useGeoOptions } from "../../hooks/queries";
-import { useScopeStore } from "../../store/scope";
+import { fullScopeLabel, lastScope, restoreLastScope, useScopeStore } from "../../store/scope";
+import { useAuthStore } from "../../store/auth";
 import { MONTH_ROUTES, WINDOWS, usePeriodStore, useWindowStore } from "../../store/ui";
 import { nodeTypeLabel } from "../../lib/vocabulary";
 
@@ -86,8 +88,9 @@ export default function ScopeBar() {
 
   const regions = options.data?.regions ?? [];
   const provinces = regions.find((item) => item.name === region)?.provinces ?? [];
-  const sites = provinces.find((item) => item.name === province)?.sites ?? [];
+  const username = useAuthStore((s) => s.user?.username);
   const filtered = Boolean(region || province || site || organisation || nodeType || search);
+  const previous = filtered ? null : lastScope(username);
   const activeFilters = [region, province, site, organisation, nodeType].filter(Boolean).length;
   // Téléphone : la barre se replie sur la recherche et un bouton « Filtres » ;
   // déployée, elle occupait la moitié de l'écran. Au-delà, rien ne change
@@ -148,15 +151,14 @@ export default function ScopeBar() {
         allLabel="Toutes les provinces"
         width={190}
       />
-      <Select
-        label="Site"
-        value={site}
-        options={sites}
-        onChange={setSite}
-        disabled={!province}
-        disabledHint="Choisir d'abord une province"
-        allLabel="Tous les sites"
-        width={200}
+      <SitePicker
+        regions={regions}
+        region={region}
+        province={province}
+        site={site}
+        onPick={(item) => setPath({ region: item.region, province: item.province, site: item.site })}
+        onClear={() => setSite(null)}
+        width={210}
       />
       {(options.data?.organisations?.length ?? 0) > 0 && (
         <Select
@@ -196,6 +198,18 @@ export default function ScopeBar() {
         <span>Période</span>
         <Segmented ariaLabel="Période d'observation" value={hours} onChange={setHours} options={WINDOWS} />
       </span>
+      )}
+      {/* INC-30 : restauration EXPLICITE du dernier périmètre de l'utilisateur
+          — une nouvelle connexion repart de « Tout le réseau ». */}
+      {!filtered && previous && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => restoreLastScope(username)}
+          title="Rétablir le dernier périmètre consulté"
+        >
+          <History size={12} /> Reprendre : {fullScopeLabel(previous)}
+        </button>
       )}
       {filtered && (
         <button type="button" className="btn btn-ghost btn-sm" onClick={reset} title="Tout le réseau">

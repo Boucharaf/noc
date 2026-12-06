@@ -1,12 +1,10 @@
-import { useState } from "react";
-
 import Panel from "../ui/Panel";
 import Stat from "../ui/Stat";
-import { Segmented } from "../ui/Controls";
 import { EmptyState, QueryBoundary } from "../ui/States";
-import { dateTime, duration, num, availabilityPct } from "../../lib/format";
+import { pluralS, dateTime, duration, num, availabilityPct, MISSING } from "../../lib/format";
 import { nodeStateMeta, thresholdColor } from "../../lib/vocabulary";
 import { useNodeHistory } from "../../hooks/queries";
+import { useWindowStore, windowDays, windowLabel } from "../../store/ui";
 
 /**
  * Historique de disponibilité d'un équipement et de ses liens.
@@ -15,15 +13,9 @@ import { useNodeHistory } from "../../hooks/queries";
  * et vie des alertes. Le temps non observé (collecteur arrêté, outil muet)
  * est affiché à part ; il ne compte ni pour ni contre la disponibilité.
  */
-const HISTORY_WINDOWS = [
-  { value: 7, label: "7 j" },
-  { value: 30, label: "30 j" },
-  { value: 90, label: "90 j" },
-  { value: 365, label: "1 an" },
-];
 
 /** Frise des états sur la fenêtre ; les trous restent des trous. */
-function StateTimeline({ segments, days }) {
+function StateTimeline({ segments, days, label }) {
   if (!segments?.length) return null;
   const end = Date.now();
   const start = end - days * 86_400_000;
@@ -55,7 +47,7 @@ function StateTimeline({ segments, days }) {
         })}
       </div>
       <div className="flex justify-between text-[12px] mt-0.5" style={{ color: "var(--ink-3)" }}>
-        <span>il y a {days} j</span>
+        <span>il y a {label}</span>
         <span>maintenant</span>
       </div>
     </div>
@@ -72,21 +64,26 @@ const SOURCE_LABELS = {
 };
 
 export default function AvailabilityHistory({ nodeId }) {
-  const [days, setDays] = useState(30);
+  // INC-20 / INC-34 : la période est celle de la barre de filtres, comme
+  // partout ailleurs — plus de sélecteur propre au bloc. Le journal est tenu
+  // au jour près : 6 h et 24 h se lisent sur la dernière journée.
+  const hours = useWindowStore((s) => s.hours);
+  const days = windowDays(hours);
+  const span = windowLabel(days * 24 === hours ? hours : 24);
   const query = useNodeHistory(nodeId, days);
 
   return (
     <Panel
       title="Historique de disponibilité"
       subtitle={query.data?.since ? `journal tenu depuis le ${dateTime(query.data.since)}` : undefined}
-      actions={<Segmented ariaLabel="Période" value={days} onChange={setDays} options={HISTORY_WINDOWS} />}
+      scope={{ period: span, place: "cet équipement" }}
     >
       <QueryBoundary
         query={query}
         compact
         empty={(data) => data?.available === false || !data?.node}
         emptyMessage={
-          query.data?.available === false ? "Historique indisponible" : "Pas encore d'historique"
+          query.data?.available === false ? "Historique indisponible" : "Historique en construction"
         }
         emptyHint={
           query.data?.reason ??
@@ -99,7 +96,7 @@ export default function AvailabilityHistory({ nodeId }) {
           return (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                <Stat
+                <Stat query={query} period={span}
                   compact
                   label="Disponibilité"
                   value={availabilityPct(node.availability_pct, 2)}
@@ -110,22 +107,23 @@ export default function AvailabilityHistory({ nodeId }) {
                       : "période entièrement observée"
                   }
                 />
-                <Stat compact label="Hors service" value={duration(downMinutes)} />
-                <Stat compact label="Pannes" value={num(node.down_count, "0")} />
-                <Stat compact label="Durée moyenne d'une panne" value={duration(node.mttr_minutes)} />
-                <Stat
+                <Stat query={query} period={span} compact label="Hors service" value={duration(downMinutes)} />
+                <Stat query={query} period={span} compact label="Pannes" value={num(node.down_count, "0")} />
+                <Stat query={query} period={span} compact label="Durée moyenne d'une panne" value={duration(node.mttr_minutes)} />
+                <Stat query={query} period={span}
                   compact
                   label="Entre deux pannes (MTBF)"
-                  value={node.mtbf_hours != null ? duration(node.mtbf_hours * 60) : "—"}
+                  value={node.mtbf_hours != null ? duration(node.mtbf_hours * 60) : MISSING.notEvaluable}
+                  hint={node.mtbf_hours == null ? "moins de deux pannes sur la période" : undefined}
                 />
-                <Stat
+                <Stat query={query} period={span}
                   compact
                   label="MTTR des alertes"
                   value={duration(data.alerts?.mttr_minutes)}
-                  hint={`${num(data.alerts?.opened, "0")} alerte(s) ouverte(s)`}
+                  hint={`${num(data.alerts?.opened, "0")} alerte${pluralS(data.alerts?.opened)} ouverte${pluralS(data.alerts?.opened)}`}
                 />
               </div>
-              <StateTimeline segments={node.segments} days={days} />
+              <StateTimeline segments={node.segments} days={days} label={span} />
               {SOURCE_LABELS[node.source] && (
                 // Pannes datées par l'outil source (NetXMS, Centreon) ;
                 // l'écart avec ce que le NOC observait est publié.

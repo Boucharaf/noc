@@ -163,6 +163,7 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
             fontWeight: 600,
           }}
           title="Mode mur d'écrans : le résumé des incidents iTop, en plein écran"
+          aria-label="Mode mur d'écran"
         >
           <Monitor size={14} />
           <span className="hidden lg:inline">Mode mur d'écran</span>
@@ -185,6 +186,9 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
             sourcesSentence(sources.data?.tools) ??
             `${toolsHealthy}/${toolsTotal} outils de supervision actifs — collecte complète`
           }
+          aria-label={`Collecte : ${toolsHealthy} source${toolsHealthy > 1 ? "s" : ""} active${toolsHealthy > 1 ? "s" : ""} sur ${toolsTotal}${
+            failingSources.length ? ` — ${sourcesSentence(sources.data?.tools)}` : ""
+          }. Ouvrir l'écran Collecte.`}
         >
           <span
             className="dot"
@@ -239,6 +243,7 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
             className="btn btn-ghost btn-sm"
             onClick={() => setLegendOpen(true)}
             title="Légende : couleurs, états et vocabulaire du NOC"
+            aria-label="Légende"
           >
             <BookOpen size={13} />
             <span className="hidden xl:inline text-[12px]">Légende</span>
@@ -249,6 +254,7 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
           className="btn btn-ghost btn-sm"
           onClick={toggleTheme}
           title={theme === "dark" ? "Passer en thème clair" : "Passer en thème sombre"}
+          aria-label={theme === "dark" ? "Passer en thème clair" : "Passer en thème sombre"}
         >
           {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
         </button>

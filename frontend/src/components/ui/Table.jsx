@@ -1,5 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 
+import { rowKeyHandler } from "../../lib/a11y";
+
 /**
  * Tableau dense.
  *
@@ -16,6 +18,9 @@ import { ChevronDown, ChevronUp } from "lucide-react";
  *   width     largeur CSS fixe
  *   sortKey   valeur à passer à onSort si la colonne est triable
  *   wrap      autorise le retour à la ligne (descriptions)
+ *
+ * Clavier (AM-26) : un en-tête triable est un bouton ; une ligne cliquable
+ * se prend au Tab et s'ouvre avec Entrée ou Espace, comme au clic.
  */
 export default function DataTable({
   columns,
@@ -49,18 +54,25 @@ export default function DataTable({
                   width: column.width,
                   textAlign: column.align ?? "left",
                 }}
-                onClick={() => handleSort(column)}
                 aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
               >
-                <span className="inline-flex items-center gap-1">
-                  {column.header}
-                  {active &&
-                    (sort.direction === "asc" ? (
-                      <ChevronUp size={11} />
-                    ) : (
-                      <ChevronDown size={11} />
-                    ))}
-                </span>
+                {sortable ? (
+                  <button
+                    type="button"
+                    className="th-sort inline-flex items-center gap-1"
+                    onClick={() => handleSort(column)}
+                  >
+                    {column.header}
+                    {active &&
+                      (sort.direction === "asc" ? (
+                        <ChevronUp size={11} aria-hidden="true" />
+                      ) : (
+                        <ChevronDown size={11} aria-hidden="true" />
+                      ))}
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1">{column.header}</span>
+                )}
               </th>
             );
           })}
@@ -77,6 +89,9 @@ export default function DataTable({
                 selectedKey !== undefined && selectedKey === key ? "row-selected" : ""
               } ${extra}`}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
+              onKeyDown={onRowClick ? rowKeyHandler(() => onRowClick(row)) : undefined}
+              aria-current={selectedKey !== undefined && selectedKey === key ? "true" : undefined}
             >
               {columns.map((column) => (
                 <td

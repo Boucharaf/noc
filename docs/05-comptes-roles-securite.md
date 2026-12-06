@@ -31,7 +31,7 @@ Droits réellement appliqués par le backend :
 | Télécharger le rapport mensuel, consulter et **figer** un rapport | ✅ | ✅ | — | — |
 | **Créer un compte, attribuer un rôle, désactiver, réinitialiser un mot de passe ou un PIN** | — | ✅ | — | — |
 | Couper les sessions d'un utilisateur | — | ✅ | — | — |
-| Consulter le journal d'audit | ✅ | ✅ | — | — |
+| Consulter le journal d'audit | — | ✅ | — | — |
 | Consulter et tester la configuration des courriels | — | ✅ | — | — |
 | **Modifier ses propres identifiants** (identifiant, nom, téléphone, courriel, mot de passe, abonnement aux alertes) | ✅ | ✅ | ✅ | ✅ |
 | Modifier **son propre rôle** | — | — | — | — |
@@ -109,6 +109,7 @@ sequenceDiagram
 | Jeton de rafraîchissement | JWT de 7 jours dans un cookie `httpOnly` limité à `/api/auth`. Chaque utilisation le remplace. Un doublon concurrent détecté dans la fenêtre de 5 secondes reçoit HTTP 409 sans effacer le nouveau cookie ; un rejeu hors de cette fenêtre coupe toutes les sessions du compte. |
 | Sessions | Enregistrées dans Redis : c'est ce qui permet de les révoquer. |
 | Mot de passe provisoire | Tout compte créé ou réinitialisé par un tiers doit changer son mot de passe avant d'accéder au NOC ; le backend refuse les autres routes. |
+| Première connexion d'un Chef NOC | Un compte Chef NOC **créé** (script `create_user.py` ou écran *Utilisateurs*) change à la fois son **identifiant** et son mot de passe, en un seul formulaire (`POST /api/auth/me/first-login`) : changer le seul mot de passe est refusé, car l'identifiant resterait connu de celui qui a créé le compte. Colonne `must_change_username` (migration 0015) ; les comptes existants ne sont pas concernés. Journalisé : « Identifiant et mot de passe choisis (première connexion) ». |
 | Adresse réelle des postes | Derrière un proxy frontal, déclarer son adresse dans `NOC_FRONT_PROXY_IPS` : sinon tous les postes ont la sienne, dans le journal d'audit comme dans les verrouillages. Ce proxy doit aussi relayer les WebSockets de `/ws/`. |
 | Connexion par PIN | **Identifiant + code** ; 5 échecs bloquent le PIN du compte 15 min, quelle que soit l'adresse. Réservée aux **agents terrain** (confort sur téléphone). **6 chiffres** pour tout nouveau code (les codes plus courts déjà définis restent acceptés jusqu'à leur remplacement). Deux comptes actifs ne peuvent pas partager un code. Empreinte **HMAC-SHA256** dont la clé est `SECRET_KEY` : changer cette clé oblige à redéfinir les PIN. Après **5 échecs**, l'adresse IP est bloquée **15 minutes**. Le PIN est un facteur faible, jamais disponible pour les autres rôles. |
 | WebSocket | Le jeton est envoyé dans la **première trame**, pas dans l'URL (qui finirait dans les journaux du proxy). Le compte est relu en base à la connexion, et le flux est **fermé à l'expiration du jeton** ; le navigateur se reconnecte avec le jeton rafraîchi. |

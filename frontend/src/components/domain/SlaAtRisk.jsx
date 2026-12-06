@@ -4,7 +4,7 @@ import ItopIncidentDrawer from "./ItopIncidentDrawer";
 import Panel from "../ui/Panel";
 import { QueryBoundary } from "../ui/States";
 import { SeverityBadge } from "../ui/Badge";
-import { duration, num } from "../../lib/format";
+import { pluralS, duration, num } from "../../lib/format";
 import { useSlaAtRisk } from "../../hooks/queries";
 
 /**
@@ -23,7 +23,7 @@ export default function SlaAtRisk({ limit = 8, className = "" }) {
 
   return (
     <>
-      <Panel
+      <Panel scope={{ period: "live" }}
         title="SLA en danger"
         subtitle={
           rows.length
@@ -82,7 +82,7 @@ export default function SlaAtRisk({ limit = 8, className = "" }) {
               ))}
               {rows.length > limit && (
                 <li className="px-2.5 py-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
-                  et {num(rows.length - limit)} autre(s)
+                  et {num(rows.length - limit)} autre{pluralS(rows.length - limit)}
                 </li>
               )}
             </ul>

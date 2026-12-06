@@ -32,9 +32,12 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from integrations import formulas
+
 from app.core.config import (
     AVAILABILITY_THRESHOLDS,
     HEALTH_AVAILABILITY_DAYS,
+    METRIC_BANDS,
     NOC_BUSINESS_HOURS,
     SEVERITIES,
 )
@@ -56,7 +59,7 @@ HEALTH_PENALTY = 10
 def health_score(
     availability_pct: float | None,
     critical_incidents: int | None,
-    critical_alerts: int,
+    critical_alerts: int | None,
     supervised: int,
     expected: int,
 ) -> dict:
@@ -75,8 +78,11 @@ def health_score(
             None if critical_incidents is None
             else max(0, 100 - HEALTH_PENALTY * critical_incidents)
         ),
-        "alerts": max(0, 100 - HEALTH_PENALTY * critical_alerts),
-        "coverage": round(100.0 * supervised / expected, 2) if expected else None,
+        "alerts": (
+            None if critical_alerts is None
+            else max(0, 100 - HEALTH_PENALTY * critical_alerts)
+        ),
+        "coverage": formulas.ratio_pct(supervised, expected),
     }
     missing = [name for name, value in components.items() if value is None]
     if components["availability"] is None:
@@ -116,12 +122,12 @@ def _cmdb_coverage(nodes: list[dict]) -> dict:
     covered = [
         n for n in cmdb
         if any(tool != "itop" for tool in (n.get("sources") or {}))
-        and n.get("state") in ("up", "degraded", "down", "maintenance")
+        and n.get("state") in (*formulas.SUPERVISED_STATES, "maintenance")
     ]
     return {
         "cmdb_nodes": len(cmdb),
         "cmdb_supervised": len(covered),
-        "cmdb_coverage_pct": round(100.0 * len(covered) / len(cmdb), 1) if cmdb else None,
+        "cmdb_coverage_pct": formulas.ratio_pct(len(covered), len(cmdb), 1),
     }
 
 
@@ -186,10 +192,14 @@ async def live_summary(
     search: str | None = None,
     organisation: str | None = None,
     node_type: str | None = None,
+    mtta_days: int = 30,
 ) -> dict:
     """Ce que montre le mur : l'état du parc à cette seconde, sur le
     périmètre demandé. Les incidents sont ceux d'iTop uniquement ; les
-    alertes, celles des outils de supervision."""
+    alertes, celles des outils de supervision.
+
+    `mtta_days` : fenêtre du MTTA lu dans le journal (INC-34) — la période
+    de la barre de filtres, 30 jours par défaut."""
     from app.services import geo_service
 
     nodes, alerts, incidents, _index = await geo_service.snapshot(db)
@@ -223,7 +233,7 @@ async def live_summary(
     # compte aussi les alertes résolues depuis.
     try:
         journal = availability_service.alert_response(
-            db, 30, {n["id"] for n in nodes} if scoped else None
+            db, mtta_days, {n["id"] for n in nodes} if scoped else None
         )
         if journal["count"]:
             mtta_minutes, mtta_count = journal["mtta_minutes"], journal["count"]
@@ -239,9 +249,24 @@ async def live_summary(
     if basis == "fleet":
         # Journal indisponible ou vide : le parc instantané, en le disant.
         availability = summary["fleet_availability_pct"]
-    complete = sum(1 for n in nodes if (n.get("node_type") or n.get("type")) and n.get("site"))
+    # Un type déduit du nom n'est pas un inventaire renseigné.
+    def declared(n: dict) -> bool:
+        return bool(n.get("node_type") or n.get("type")) and not n.get("node_type_inferred")
+
+    complete = sum(1 for n in nodes if declared(n) and n.get("site"))
     itop = await live_service.source_stream("itop", "alerts")
     itop_stale = bool(itop.get("stale")) or not itop.get("collected_at")
+
+    # Source jamais lue : « indisponible », jamais zéro.
+    no_incidents = await live_service.never_read("alerts", ("itop",))
+    no_alerts = await live_service.never_read("alerts", live_service.ALERT_TOOLS)
+    if no_alerts:
+        summary = {
+            **summary, "alerts_total": None, "alerts_unacknowledged": None,
+            "alerts_by_severity": None,
+        }
+    if no_incidents:
+        summary = {**summary, "itsm_tickets_total": None}
 
     return {
         **summary,
@@ -263,7 +288,7 @@ async def live_summary(
             availability,
             # Incidents iTop : écartés si iTop n'est pas à jour.
             None if itop_stale else sum(1 for i in incidents if i.get("severity") == "critical"),
-            sum(
+            None if no_alerts else sum(
                 1 for a in technical
                 if a.get("severity") == "critical"
                 and not a.get("acknowledged")
@@ -275,12 +300,15 @@ async def live_summary(
         "health_availability_basis": basis,
         "health_availability_days": HEALTH_AVAILABILITY_DAYS,
         "thresholds": AVAILABILITY_THRESHOLDS,
+        # Seuils de performance par classe de liaison (KPI-19 à KPI-24).
+        "metric_thresholds": METRIC_BANDS,
         "alerts_mtta_minutes": mtta_minutes,
         "alerts_mtta_count": mtta_count,
-        # "journal" : 30 derniers jours, alertes closes comprises ;
+        # "journal" : `alerts_mtta_days` derniers jours, alertes closes comprises ;
         # "active" : seulement les alertes encore actives (journal vide).
         "alerts_mtta_basis": mtta_basis,
-        "alerts_critical_unacknowledged": sum(
+        "alerts_mtta_days": mtta_days,
+        "alerts_critical_unacknowledged": None if no_alerts else sum(
             1 for a in technical if a.get("severity") == "critical" and not a.get("acknowledged")
         ),
         # AM-11 / KPI-15 : couverture de supervision = équipements de la
@@ -290,14 +318,17 @@ async def live_summary(
         **_naming(nodes),
         "inventory_complete": complete,
         "inventory_complete_pct": round(100.0 * complete / len(nodes), 1) if nodes else None,
-        "inventory_missing_type": sum(
-            1 for n in nodes if not (n.get("node_type") or n.get("type"))
-        ),
+        "inventory_missing_type": sum(1 for n in nodes if not declared(n)),
+        "inventory_type_inferred": sum(1 for n in nodes if n.get("node_type_inferred")),
         "inventory_missing_site": sum(1 for n in nodes if not n.get("site")),
-        "incidents_total": len(incidents),
-        "incidents_critical": sum(1 for i in incidents if i.get("severity") == "critical"),
-        "incidents_high": sum(1 for i in incidents if i.get("severity") == "high"),
-        "incidents_unassigned": sum(
+        "incidents_total": None if no_incidents else len(incidents),
+        "incidents_critical": None if no_incidents else sum(
+            1 for i in incidents if i.get("severity") == "critical"
+        ),
+        "incidents_high": None if no_incidents else sum(
+            1 for i in incidents if i.get("severity") == "high"
+        ),
+        "incidents_unassigned": None if no_incidents else sum(
             1 for i in incidents if not (i.get("details") or {}).get("agent")
         ),
         "regions_total": len({geo_service.locality_of(n, "region") for n in nodes}),
@@ -464,6 +495,43 @@ def rollup_key(
     return None
 
 
+def _place(key: str | None) -> dict:
+    """Périmètre du journal correspondant à une clé de `kpi_daily`."""
+    if not key:
+        return {}
+    for level in ("region", "province"):
+        prefix = rollup_prefix(level)
+        if key.startswith(prefix):
+            return {level: key[len(prefix):]}
+    return {"site": key}
+
+
+def rollup_prefix(level: str) -> str:
+    from collector.rollup import rollup_key as key
+
+    return key(level, "")
+
+
+def _bounds(start: date, end: date | None) -> tuple[datetime, datetime]:
+    lo = datetime.combine(start, datetime.min.time(), timezone.utc)
+    hi = (
+        datetime.combine(end, datetime.min.time(), timezone.utc)
+        if end else datetime.now(timezone.utc)
+    )
+    return lo, hi
+
+
+def _journal(read):
+    """Résultat du journal, ou None : l'agrégat journalier prend le relais et
+    la réponse le dit (`availability_source`)."""
+    from app.services import availability_service
+
+    try:
+        return read(availability_service)
+    except availability_service.HistoryUnavailable:
+        return None
+
+
 def trend(
     db: Session,
     days: int = 30,
@@ -487,7 +555,9 @@ def trend(
     query = query.where(
         KpiDaily.site == site if site else KpiDaily.site.is_(None)
     )
-    rows = db.execute(query.order_by(KpiDaily.day)).scalars()
+    rows = db.execute(query.order_by(KpiDaily.day)).scalars().all()
+    lo, hi = _bounds(start, end)
+    journal = _journal(lambda service: service.daily(db, lo, hi, **_place(site))) or {}
 
     return [
         {
@@ -498,7 +568,14 @@ def trend(
             "degraded": row.avg_degraded,
             "alerts": row.avg_alerts,
             "critical": row.avg_critical,
-            "availability_pct": row.fleet_availability_pct,
+            # Même méthode que la disponibilité affichée (journal) ; l'agrégat
+            # du jour ne sert qu'avant le journal.
+            "availability_pct": journal.get(row.day.isoformat(), {}).get(
+                "availability_pct", row.fleet_availability_pct
+            ),
+            "availability_source": (
+                "journal" if row.day.isoformat() in journal else "daily"
+            ),
             # Nombre de cycles ayant réellement alimenté la moyenne du jour.
             # Rendu à l'écran : une journée à 12 échantillons au lieu de 288
             # est une journée où la collecte a été interrompue, et sa moyenne
@@ -554,8 +631,18 @@ def monthly_summary(db: Session, year: int, month: int, site: str | None = None)
             KpiDaily.site == site if site else KpiDaily.site.is_(None)
         )
         availability, alerts, critical, down, samples, days = db.execute(query).one()
+        lo, hi = _bounds(start, end)
+        journal = _journal(
+            lambda service: service.ranking(db, "node", 31, 1, start=lo, end=hi, **_place(site))
+        )
+        source, basis = "daily", None
+        if journal and journal["average_pct"] is not None:
+            availability, source = journal["average_pct"], "journal"
+            basis = journal["basis"]
         return {
             "availability_pct": round(availability, 2) if availability is not None else None,
+            "availability_source": source,
+            "basis": basis,
             "avg_alerts": round(alerts, 1) if alerts is not None else None,
             "avg_critical": round(critical, 1) if critical is not None else None,
             "avg_down": round(down, 1) if down is not None else None,
@@ -572,6 +659,10 @@ def monthly_summary(db: Session, year: int, month: int, site: str | None = None)
         # collecte, pas l'évolution. Nul ici plutôt qu'à chaque lecteur — le
         # rapport PDF l'imprimait sans regarder `previous_reliable`.
         a, b = current.get(field), previous.get(field)
+        if field == "availability_pct" and (
+            current["availability_source"] != previous["availability_source"]
+        ):
+            return None  # deux méthodes : l'écart ne mesurerait qu'elles
         if a is None or b is None or not previous_reliable:
             return None
         return round(a - b, 2)
@@ -641,12 +732,16 @@ def sites_ranking(
         .where(*conditions)
         .group_by(KpiDaily.site)
         .order_by(*ordering, KpiDaily.site.asc())
-        .limit(limit)
-    )
-    return [
+    ).all()
+    lo, hi = _bounds(start, end)
+    journal = _journal(lambda service: service.by_site(db, lo, hi)) or {}
+    result = [
         {
             "site": row.site,
-            "availability_pct": round(row.availability, 2) if row.availability is not None else None,
+            "availability_pct": journal.get(
+                row.site, round(row.availability, 2) if row.availability is not None else None
+            ),
+            "availability_source": "journal" if row.site in journal else "daily",
             "avg_alerts": round(row.alerts, 1) if row.alerts is not None else None,
             "avg_critical": round(row.critical, 1) if row.critical is not None else None,
             "avg_down": round(row.down, 1) if row.down is not None else None,
@@ -654,3 +749,8 @@ def sites_ranking(
         }
         for row in rows
     ]
+    if sort == "availability":
+        result.sort(key=lambda r: (
+            r["availability_pct"] is None, r["availability_pct"] or 0.0, r["site"]
+        ))
+    return result[:limit]

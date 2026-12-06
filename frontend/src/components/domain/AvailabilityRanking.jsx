@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import Panel from "../ui/Panel";
 import { Segmented, Toolbar } from "../ui/Controls";
 import { QueryBoundary } from "../ui/States";
-import { duration, num, pct, availabilityPct } from "../../lib/format";
+import { pluralS, duration, num, pct, availabilityPct } from "../../lib/format";
 import { availabilityColor, classHint } from "../../lib/vocabulary";
 import { useHistoryRanking, useHistoryStatus } from "../../hooks/queries";
 import { useWindowStore, windowDays } from "../../store/ui";
@@ -39,7 +39,7 @@ export default function AvailabilityRanking() {
   const [kind, setKind] = useState("node");
   // Période globale (INC-28) : plus de second sélecteur « 7 j → 1 an ».
   const days = windowDays(useWindowStore((s) => s.hours));
-  const query = useHistoryRanking({ kind, days, limit: 15 });
+  const query = useHistoryRanking({ kind, days, hours: useWindowStore((s) => s.hours), limit: 15 });
   const data = query.data;
   const status = useHistoryStatus();
   const since = status.data?.since ? new Date(status.data.since).toLocaleDateString("fr-FR", { timeZone: "Africa/Ouagadougou" }) : null;
@@ -52,11 +52,11 @@ export default function AvailabilityRanking() {
         data?.available
           ? // Disponibilité sur la durée, pondérée par le temps supervisé,
             // avec sa base (INC-01, AM-34).
-            `${num(data.subjects)} ${kind === "node" ? "équipement(s)" : "lien(s)"} supervisés · disponibilité ${pct(
+            `${num(data.subjects)} ${kind === "node" ? `équipement${pluralS(data.subjects)}` : `lien${pluralS(data.subjects)}`} supervisé${pluralS(data.subjects)} · disponibilité ${pct(
               data.average_pct,
               2,
             )} (pondérée)${classHint(data.classes) ? ` · ${classHint(data.classes)}` : ""}${
-              data.basis?.unsupervised ? ` · ${num(data.basis.unsupervised)} non supervisé(s), à part` : ""
+              data.basis?.unsupervised ? ` · ${num(data.basis.unsupervised)} non supervisé${pluralS(data.basis.unsupervised)}, à part` : ""
             }${datedBy(data.basis?.sources)}`
           : "journal historique"
       }
@@ -108,7 +108,7 @@ export default function AvailabilityRanking() {
                     </Link>
                   </td>
                   <td style={{ color: "var(--ink-2)" }}>
-                    {row.site ?? "—"}
+                    {row.site ?? "Site non renseigné"}
                     {row.class === "core" && " · cœur"}
                   </td>
                   <td

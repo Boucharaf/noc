@@ -9,6 +9,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { MISSING } from "../../lib/format";
 import {
   fieldStatusMeta,
   nodeStateMeta,
@@ -117,7 +118,7 @@ export function ToolStateBadge({ state }) {
 
 /** Nom d'outil source, en encre discrète — c'est un contexte, pas un état. */
 export function ToolTag({ tool }) {
-  if (!tool) return <span style={{ color: "var(--ink-3)" }}>—</span>;
+  if (!tool) return <span style={{ color: "var(--ink-3)" }}>{MISSING.notProvided}</span>;
   return (
     <span className="mono-xs" style={{ color: "var(--ink-3)" }} title="Outil source">
       {toolLabel(tool)}

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from app.schemas.users import NewPassword, UserOut
+from app.schemas.users import _USERNAME_PATTERN, NewPassword, UserOut
 
 
 class LoginPayload(BaseModel):
@@ -28,6 +28,14 @@ class LockStatusPayload(BaseModel):
 
 class PasswordChangePayload(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
+    new_password: NewPassword
+
+
+class FirstLoginPayload(BaseModel):
+    """Première connexion d'un Chef NOC : nouvel identifiant ET nouveau mot de passe."""
+
+    current_password: str = Field(min_length=1, max_length=256)
+    new_username: str = Field(min_length=3, max_length=50, pattern=_USERNAME_PATTERN)
     new_password: NewPassword
 
 

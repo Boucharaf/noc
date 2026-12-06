@@ -28,7 +28,7 @@ import logging
 import math
 from datetime import datetime, timedelta, timezone
 
-from integrations.base import SourceClient, ToolUnavailable
+from integrations.base import SourceClient, ToolUnavailable, _safe_error
 from integrations.config import build_client
 from integrations.models import METRIC_TYPES
 
@@ -148,7 +148,7 @@ async def fetch_series(
     except Exception as exc:  # noqa: BLE001 — un connecteur qui surprend ne
         # doit pas produire une erreur 500 sans explication à l'écran.
         logger.exception("Historique %s : exception inattendue", tool)
-        raise HistoryUnavailable(tool, f"{type(exc).__name__} : {exc}") from exc
+        raise HistoryUnavailable(tool, f"{type(exc).__name__} : {_safe_error(exc)}") from exc
 
     serialised = []
     for point in points:

@@ -38,6 +38,7 @@ import {
  */
 
 const DirectionView = lazy(() => import("./pages/DirectionView"));
+const KpiCatalogPage = lazy(() => import("./pages/KpiCatalogPage"));
 const SupervisionView = lazy(() => import("./pages/SupervisionView"));
 const ConsoleView = lazy(() => import("./pages/ConsoleView"));
 const InterventionsPage = lazy(() => import("./pages/InterventionsPage"));
@@ -72,7 +73,11 @@ function Guard({ permission, children }) {
 function Protected({ children }) {
   const token = useAuthStore((s) => s.token);
   const bootstrapped = useAuthStore((s) => s.bootstrapped);
-  const mustChangePassword = useAuthStore((s) => s.user?.must_change_password);
+  // Identifiants provisoires (mot de passe, et identifiant pour un Chef NOC
+  // à sa création) : rien d'autre n'est accessible avant de les changer.
+  const mustChangePassword = useAuthStore(
+    (s) => s.user?.must_change_password || s.user?.must_change_username,
+  );
 
   // Tant que la restauration de session n'a pas abouti, on ne peut pas
   // savoir si l'utilisateur est connecté : rediriger tout de suite vers
@@ -228,6 +233,14 @@ export default function App() {
               element={
                 <Guard permission={PERMISSIONS.VIEW_SLA}>
                   <SlaPage />
+                </Guard>
+              }
+            />
+            <Route
+              path="/kpi"
+              element={
+                <Guard permission={PERMISSIONS.VIEW_KPI_CATALOG}>
+                  <KpiCatalogPage />
                 </Guard>
               }
             />

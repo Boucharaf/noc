@@ -57,6 +57,7 @@ export const PERMISSIONS = Object.freeze({
   VIEW_SLA: ALL,
   VIEW_COVERAGE: ALL,
   VIEW_INTEROP: [ROLES.DIRECTEUR, ROLES.CHEF_NOC, ROLES.TECHNICIEN],
+  VIEW_KPI_CATALOG: [ROLES.DIRECTEUR, ROLES.CHEF_NOC, ROLES.TECHNICIEN], // live.py kpi_catalog
 
   // --- Maintenance ---
   // Lecture seule : les maintenances se planifient dans iTop (changements)
@@ -69,8 +70,11 @@ export const PERMISSIONS = Object.freeze({
   // ses propres identifiants depuis « Mon compte », qui n'exige aucune
   // permission (auth.py::update_me).
   MANAGE_USERS: [ROLES.CHEF_NOC], // users.py::_MANAGE_USERS
-  VIEW_AUDIT: [ROLES.DIRECTEUR, ROLES.CHEF_NOC], // audit.py::_VIEW_AUDIT
+  // Journal d'actions : Chef NOC seul (il gère les comptes et en répond).
+  VIEW_AUDIT: [ROLES.CHEF_NOC], // audit.py::_VIEW_AUDIT
   MANAGE_SLA_TARGETS: [ROLES.DIRECTEUR, ROLES.CHEF_NOC], // sla.py update_target
+  // Rattacher un équipement à un ticket iTop sans CI (territory.py link_ticket).
+  LINK_TICKETS: [ROLES.CHEF_NOC, ROLES.TECHNICIEN],
 });
 
 export function hasPermission(role, allowedRoles) {

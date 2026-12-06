@@ -1,5 +1,8 @@
 import Panel from "../ui/Panel";
-import { duration, num, pct } from "../../lib/format";
+import { pluralS, duration, num, pct, MISSING } from "../../lib/format";
+import HelpTip from "../ui/HelpTip";
+import { glossaryEntry } from "../../lib/glossary";
+import { updatedAtOf } from "../../lib/queryMeta";
 import { useGeoOptions, useItopIncidents, useOverview } from "../../hooks/queries";
 
 /**
@@ -17,11 +20,17 @@ function tone(value, good, fair) {
   return "var(--sev-critical)";
 }
 
-function Row({ label, value, color, detail, help }) {
+function Row({ label, value, color, detail, help, updatedAt }) {
+  const entry = glossaryEntry(label) ?? (help ? { definition: help } : undefined);
   return (
-    <li className="flex items-baseline gap-2 px-2.5 py-1.5" title={help}>
+    <li className="flex items-baseline gap-2 px-2.5 py-1.5">
       <span className="text-[12px] flex-1 min-w-0">
         {label}
+        {entry && (
+          <span className="ml-1 align-middle">
+            <HelpTip entry={entry} label={label} size={12} updatedAt={updatedAt} />
+          </span>
+        )}
         {detail && (
           <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
             {detail}
@@ -42,19 +51,21 @@ export default function DataQuality() {
   const variants = options.data?.site_spelling_variants ?? [];
   const o = overview.data;
   const i = incidents.data;
+  const stamp = updatedAtOf(overview);
   const ageMinutes = o?.snapshot_age_s != null ? o.snapshot_age_s / 60 : null;
 
   return (
     <Panel title="Qualité des données" scope={{ period: "live" }} flush>
       <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
         <Row
+          updatedAt={stamp}
           label="Tickets rattachés à un équipement"
           value={pct(i?.attachment_rate_pct, 0)}
           color={tone(i?.attachment_rate_pct, 95, 80)}
-          detail={i && `cible ≥ 95 % · ${num(i.network_unlocated)} ticket(s) sans équipement`}
-          help="Part des tickets iTop ouverts liés à un équipement (CI). Un ticket non rattaché ne peut être placé ni sur la carte ni dans une région."
+          detail={i && `cible ≥ 95 % · ${num(i.network_unlocated)} ticket${pluralS(i.network_unlocated)} sans équipement`}
         />
         <Row
+          updatedAt={stamp}
           label="Couverture de supervision (CMDB)"
           value={pct(o?.cmdb_coverage_pct, 0)}
           color={tone(o?.cmdb_coverage_pct, 95, 80)}
@@ -63,19 +74,19 @@ export default function DataQuality() {
               ? `cible ≥ 95 % · ${num(o.cmdb_supervised)} / ${num(o.cmdb_nodes)} équipements iTop supervisés`
               : "aucun équipement de la CMDB iTop dans le périmètre"
           }
-          help="Équipements de la CMDB iTop réellement observés par un outil de supervision, rapportés à tous les équipements de la CMDB. Détecte les zones aveugles."
         />
         <Row
+          updatedAt={stamp}
           label="Inventaire complet (type et site)"
           value={pct(o?.inventory_complete_pct, 0)}
           color={tone(o?.inventory_complete_pct, 95, 80)}
           detail={
             o &&
-            `${num(o.inventory_missing_type)} sans type · ${num(o.inventory_missing_site)} sans site`
+            `${num(o.inventory_missing_type)} sans type déclaré${o.inventory_type_inferred ? ` (dont ${num(o.inventory_type_inferred)} déduits du nom)` : ""} · ${num(o.inventory_missing_site)} sans site`
           }
-          help="Équipements dont le type et le site sont connus. Sans eux, impossible de regrouper par type, de situer sur la carte ou d'appliquer des seuils par type."
         />
         <Row
+          updatedAt={stamp}
           label="Noms hors convention"
           value={num(o?.naming_nonconforming)}
           color={o?.naming_nonconforming ? "var(--sev-medium)" : "var(--state-up)"}
@@ -84,9 +95,9 @@ export default function DataQuality() {
               ? `ex. ${(o.naming_examples ?? []).join(", ")}`
               : "tous les noms suivent la convention SITE-RÔLE-NN"
           }
-          help="Équipements dont le nom ne suit pas la convention de l'agence (SITE-RÔLE-NN, par exemple PA-RTR-01). Une convention commune permet de situer et de typer un équipement à la seule lecture de son nom. Règle réglable : NODE_NAME_PATTERN."
         />
         <Row
+          updatedAt={stamp}
           label="Sites écrits de plusieurs façons"
           value={num(variants.length)}
           color={variants.length ? "var(--sev-medium)" : "var(--state-up)"}
@@ -98,21 +109,33 @@ export default function DataQuality() {
                   .join(" · ") + (variants.length > 3 ? " …" : "")
               : "aucun doublon d'écriture"
           }
-          help="Sites dont le nom diffère seulement par les accents ou la casse selon l'outil (« Zôrgho » / « Zorgho »). À harmoniser dans l'outil source : le NOC ne réécrit pas le référentiel."
         />
+        {options.data?.test_sites && (
+          <Row
+          updatedAt={stamp}
+            label="Équipements sur un site de test"
+            value={num(options.data.test_sites.removed + options.data.test_sites.cleared)}
+            color={
+              options.data.test_sites.removed + options.data.test_sites.cleared
+                ? "var(--sev-medium)"
+                : "var(--state-up)"
+            }
+            detail={`${num(options.data.test_sites.removed)} masqué${pluralS(options.data.test_sites.removed)} · ${num(options.data.test_sites.cleared)} supervisé${pluralS(options.data.test_sites.cleared)}, site vidé`}
+          />
+        )}
         <Row
+          updatedAt={stamp}
           label="Fraîcheur de la collecte"
-          value={ageMinutes == null ? "—" : duration(ageMinutes)}
+          value={ageMinutes == null ? MISSING.noData : duration(ageMinutes)}
           color={o?.stale ? "var(--sev-critical)" : "var(--state-up)"}
           detail={o?.stale ? "collecte interrompue : chiffres figés" : "âge du dernier instantané"}
-          help="Temps écoulé depuis le dernier cycle de collecte. Au-delà de deux cycles, les chiffres de l'écran ne sont plus à jour."
         />
         <Row
+          updatedAt={stamp}
           label="Équipements non supervisés"
           value={num(o?.nodes_unsupervised)}
           color={o?.nodes_unsupervised ? "var(--sev-medium)" : "var(--state-up)"}
           detail="sans observation récente, comptés à part"
-          help="Équipements qu'aucun outil n'observe actuellement (état inconnu). Ils ne comptent ni en service ni en panne."
         />
       </ul>
     </Panel>

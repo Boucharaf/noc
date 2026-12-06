@@ -7,7 +7,7 @@ import { BarChart } from "../components/charts";
 import { Notice } from "../components/ui/Controls";
 import { PageHeader, PeriodPicker } from "../components/layout/TopBar";
 import { QueryBoundary } from "../components/ui/States";
-import { MONTHS_FR_SHORT, dateTime, decimal, duration, monthLabel, num, pct } from "../lib/format";
+import { periodBasis, pluralS, MONTHS_FR_SHORT, dateTime, decimal, duration, monthLabel, num, pct } from "../lib/format";
 import { errorMessage } from "../api/client";
 import { report } from "../api/noc";
 import { saveBlob } from "../lib/download";
@@ -249,16 +249,21 @@ export default function ReportsPage() {
       </Panel>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <Stat label="Disponibilité" value={pct(kpi?.network_availability_pct, 2)} target={thresholdTarget("access")} />
-        <Stat label="Alertes actives (moy.)" value={decimal(kpi?.avg_active_alerts, 1)} />
-        <Stat
+        <Stat query={summary} period="mois sélectionné"
+          label="Disponibilité"
+          value={kpi?.network_availability_pct == null ? "Non évaluable" : pct(kpi.network_availability_pct, 2)}
+          target={thresholdTarget("access")}
+          footer={periodBasis(kpi?.availability_basis) ?? "mois · relevés journaliers"}
+        />
+        <Stat query={summary} period="mois sélectionné" label="Alertes actives (moy.)" value={decimal(kpi?.avg_active_alerts, 1)} />
+        <Stat query={sla} period="mois sélectionné"
           label="Incidents résolus"
           value={num(slaTotals?.resolved)}
-          hint={slaTotals ? `sur ${num(slaTotals.incidents)} ticket(s) iTop` : undefined}
+          hint={slaTotals ? `sur ${num(slaTotals.incidents)} ticket${pluralS(slaTotals.incidents)} iTop` : undefined}
         />
-        <Stat label="Critiques actives (moy.)" value={decimal(kpi?.avg_active_critical, 1)} />
-        <Stat label="MTTR" value={duration(slaTotals?.mttr_minutes)} target="≤ 4 h" />
-        <Stat
+        <Stat query={summary} period="mois sélectionné" label="Critiques actives (moy.)" value={decimal(kpi?.avg_active_critical, 1)} />
+        <Stat query={sla} period="mois sélectionné" label="MTTR" value={duration(slaTotals?.mttr_minutes)} target="≤ 4 h" />
+        <Stat query={sla} period="mois sélectionné"
           label="Conformité SLA"
           value={pct(slaTotals?.compliance_pct, 1)}
           target="≥ 95 %"
@@ -266,7 +271,9 @@ export default function ReportsPage() {
       </div>
 
       <Panel title="Historique sur 12 mois" subtitle="ce que couvrent les rapports disponibles">
-        <QueryBoundary query={trend} compact emptyMessage="Aucun historique" minHeight={210}>
+        <QueryBoundary query={trend} compact emptyMessage="Historique en construction"
+          emptyHint="Un bilan est calculé chaque jour ; les mois apparaissent au fil du journal."
+          minHeight={210}>
           <BarChart
             height={210}
             labels={trendData.map((point) => `${MONTHS_FR_SHORT[point.month - 1]} ${String(point.year).slice(2)}`)}

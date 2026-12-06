@@ -129,10 +129,14 @@ def build_client(name: str):
 
         classes = _oql_identifiers("ITOP_TICKET_CLASSES", "Incident,UserRequest")
         event_field = next(iter(_oql_identifiers("ITOP_ZBX_EVENT_FIELD")), "")
+        # Classes de CI ajoutées à l'inventaire (au-delà de NetworkDevice,
+        # Server, VirtualMachine) : celles que les tickets de l'agence citent.
+        extra_ci = _oql_identifiers("ITOP_CI_CLASSES")
         return ITopClient(
             config.url, config.user, config.password, config.verify_ssl,
             config.timeout_s, classes, event_field,
             os.getenv("ITOP_TIMEZONE", "Europe/Paris").strip(),
+            ci_classes=extra_ci,
         )
     if name == "netxms":
         # DEUX ACCÈS, choisis par la forme de l'URL — le même interrupteur

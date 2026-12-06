@@ -10,7 +10,7 @@ import {
   Tooltip,
 } from "chart.js";
 import { Bar, Line } from "react-chartjs-2";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 const BOM = String.fromCharCode(0xfeff);
 const NEWLINE = String.fromCharCode(10);
@@ -104,7 +104,55 @@ function baseOptions(chrome, { legend = false, yTitle, xTicks = 8, stacked = fal
  *            sous la courbe — indispensable sur un agrégat réseau, où la
  *            moyenne seule masque qu'un site est à 100 % et un autre à 0.
  */
-export function LineChart({
+export function LineChart({ zoomable = false, labels, series, ...rest }) {
+  const signature = `${labels.length}|${labels[0]}|${series[0]?.label}`;
+  const [zoom, setZoom] = useState(null);
+  // Autre mesure ou autre période : l'ancien zoom ne veut plus rien dire.
+  const range = zoom?.signature === signature ? zoom : null;
+  const [from, to] = range ? [range.from, range.to] : [0, labels.length - 1];
+  const apply = (a, b) => {
+    const lo = Math.max(0, Math.min(a, b));
+    const hi = Math.min(labels.length - 1, Math.max(a, b));
+    if (hi - lo >= 2) setZoom({ signature, from: lo, to: hi });
+  };
+  const scale = (factor) => {
+    const middle = (from + to) / 2;
+    const half = Math.max(1, ((to - from) / 2) * factor);
+    if (half >= (labels.length - 1) / 2) setZoom(null);
+    else apply(Math.floor(middle - half), Math.ceil(middle + half));
+  };
+  if (!zoomable) return <PlainLineChart labels={labels} series={series} {...rest} />;
+  const cut = (values) => values?.slice(from, to + 1);
+  return (
+    <PlainLineChart
+      {...rest}
+      labels={cut(labels)}
+      series={series.map((item) => ({
+        ...item, data: cut(item.data), pointCounts: cut(item.pointCounts),
+      }))}
+      onSelect={(a, b) => apply(from + a, from + b)}
+      toolbar={
+        <>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => scale(0.5)} disabled={to - from < 4} title="Zoomer (ou glisser sur la courbe)">
+            Zoom +
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => scale(2)} disabled={!range}>
+            Zoom −
+          </button>
+          {range && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setZoom(null)}>
+              Tout afficher
+            </button>
+          )}
+        </>
+      }
+    />
+  );
+}
+
+function PlainLineChart({
+  onSelect,
+  toolbar,
   labels,
   series,
   height = 180,
@@ -120,6 +168,19 @@ export function LineChart({
 }) {
   const chrome = useChartTheme();
   const chartRef = useRef(null);
+  const [drag, setDrag] = useState(null);
+  const pointer = (event) => event.clientX - event.currentTarget.getBoundingClientRect().left;
+  const finish = (event) => {
+    if (!drag) return;
+    const axis = chartRef.current?.scales?.x;
+    const end = pointer(event);
+    setDrag(null);
+    if (!axis || Math.abs(end - drag.start) < 8) return;
+    onSelect(
+      Math.round(axis.getValueForPixel(drag.start)),
+      Math.round(axis.getValueForPixel(end)),
+    );
+  };
 
   const data = {
     labels,
@@ -205,18 +266,39 @@ export function LineChart({
 
   return (
     <div style={{ position: "relative" }}>
-      {exportName && (
+      {(exportName || toolbar) && (
         <div className="flex justify-end gap-1 mb-1">
+          {toolbar}
+          {exportName && (<>
           <button type="button" className="btn btn-ghost btn-sm" onClick={exportCsv} title="Exporter les valeurs (CSV)">
             CSV
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={exportPng} title="Exporter l'image du graphique (PNG)">
             PNG
           </button>
+          </>)}
         </div>
       )}
-      <div style={{ height }}>
+      <div
+        style={{ height, position: "relative", cursor: onSelect ? "crosshair" : undefined }}
+        onPointerDown={
+          onSelect && ((event) => event.button === 0 && setDrag({ start: pointer(event), x: pointer(event) }))
+        }
+        onPointerMove={drag ? (event) => setDrag({ ...drag, x: pointer(event) }) : undefined}
+        onPointerUp={finish}
+        onPointerLeave={() => setDrag(null)}
+      >
         <Line ref={chartRef} data={data} options={options} />
+        {drag && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute", top: 0, bottom: 0, pointerEvents: "none",
+              left: Math.min(drag.start, drag.x), width: Math.abs(drag.x - drag.start),
+              background: "var(--accent-soft)", opacity: 0.6,
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -285,7 +367,7 @@ export function Sparkline({ values, color = "var(--accent)", width = 80, height 
   if (points.length < 2) {
     return (
       <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
-        —
+        {points.length ? "1 seul point" : "pas de série"}
       </span>
     );
   }

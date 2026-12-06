@@ -4,6 +4,7 @@ import { Meter } from "../ui/Stat";
 import { complianceColor, resolutionCodeLabel } from "../../lib/itop";
 import { plural, duration, num, pct, availabilityPct } from "../../lib/format";
 import { fleetColor } from "../../lib/vocabulary";
+import Term from "../ui/Term";
 
 /**
  * Blocs « incidents » du document métier, lus sur les tickets iTop :
@@ -17,10 +18,13 @@ import { fleetColor } from "../../lib/vocabulary";
  * en dessous ; `min` : au-dessus.
  */
 const SCORECARD = [
-  { key: "total", label: "Incidents ouverts sur 30 j", max: 100, format: num },
+  // `per30` : cible de l'agence exprimée POUR 30 JOURS. Le libellé suit la
+  // période de la barre (INC-34) ; le verdict n'est rendu que sur 30 j, une
+  // cible mensuelle n'étant pas comparable à 7 j ou 12 mois de tickets.
+  { key: "total", label: "Incidents ouverts", max: 100, format: num, per30: true },
   { key: "open", label: "Incidents en cours", max: 20, format: num },
-  { key: "critical", label: "Incidents critiques (30 j)", max: 5, format: num },
-  { key: "high", label: "Incidents majeurs (30 j)", max: 10, format: num },
+  { key: "critical", label: "Incidents critiques", max: 5, format: num, per30: true },
+  { key: "high", label: "Incidents majeurs", max: 10, format: num, per30: true },
   { key: "resolution_rate", label: "Taux de résolution", min: 95, format: (v) => pct(v, 1), unit: "%" },
   { key: "overdue", label: "Incidents en retard", max: 5, format: num },
   { key: "recurrent", label: "Incidents récurrents", max: 10, format: num },
@@ -53,7 +57,7 @@ function targetLabel(row) {
   const value = row.max ?? row.min;
   const shown = row.format === duration ? duration(value) : `${num(value)}${row.unit ? ` ${row.unit}` : ""}`;
   if (row.max === 0) return "0";
-  return `${row.max != null ? "≤" : "≥"} ${shown}`;
+  return `${row.max != null ? "≤" : "≥"} ${shown}${row.per30 ? " / 30 j" : ""}`;
 }
 
 /**
@@ -80,7 +84,7 @@ function scorecardValues({ kpis, open, sla }) {
   };
 }
 
-export function IncidentScorecard({ kpis, open, sla }) {
+export function IncidentScorecard({ kpis, open, sla, period = "30 j" }) {
   const values = scorecardValues({ kpis, open, sla });
   const rows = SCORECARD.filter((row) => values[row.key] != null);
   return (
@@ -96,10 +100,11 @@ export function IncidentScorecard({ kpis, open, sla }) {
       <tbody>
         {rows.map((row) => {
           const value = values[row.key];
-          const status = verdict(row, value);
+          const comparable = !row.per30 || period === "30 j";
+          const status = comparable ? verdict(row, value) : null;
           return (
             <tr key={row.key}>
-              <td>{row.label}</td>
+              <td>{row.per30 ? `${row.label} (${period})` : row.label}</td>
               <td className="num" style={{ textAlign: "right", color: "var(--ink-3)" }}>
                 {targetLabel(row)}
               </td>
@@ -110,6 +115,11 @@ export function IncidentScorecard({ kpis, open, sla }) {
                 {status && (
                   <span className="text-[12px] font-medium" style={{ color: status.color }}>
                     {status.label}
+                  </span>
+                )}
+                {!comparable && (
+                  <span className="text-[12px]" style={{ color: "var(--ink-3)" }} title="Cible définie sur 30 jours : choisir « 30 j » pour l'évaluer">
+                    cible sur 30 j
                   </span>
                 )}
               </td>
@@ -246,7 +256,7 @@ export function OrganisationTable({ organisations, incidents }) {
           <th style={{ width: 150 }}>Parc en service</th>
           <th style={{ textAlign: "right", width: 56 }}>Panne</th>
           {showIncidents && <th style={{ textAlign: "right", width: 68 }}>Incidents</th>}
-          {showIncidents && <th style={{ textAlign: "right", width: 56 }}>SLA</th>}
+          {showIncidents && <th style={{ textAlign: "right", width: 56 }}><Term name="SLA" /></th>}
         </tr>
       </thead>
       <tbody>

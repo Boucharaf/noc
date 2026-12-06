@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import Panel from "../ui/Panel";
 import { LineChart } from "../charts";
 import { QueryBoundary } from "../ui/States";
-import { num, pct } from "../../lib/format";
+import { pluralS, num, pct } from "../../lib/format";
 import { LEVEL } from "../../lib/locality";
 import { nodeStateMeta, THRESHOLDS } from "../../lib/vocabulary";
 import {
@@ -67,8 +67,8 @@ export function FleetStatesChart({ height = 190 }) {
         compact
         minHeight={height}
         empty={(d) => (d?.times?.length ?? 0) < 2}
-        emptyMessage="Historique en cours de constitution"
-        emptyHint="La courbe apparaît dans quelques minutes."
+        emptyMessage="Historique en construction"
+        emptyHint="La courbe apparaît après deux cycles de collecte, dans quelques minutes."
       >
         <LineChart
           height={height}
@@ -155,21 +155,23 @@ export function DashboardSummary() {
       : tone === "info"
         ? // AM-29 : aucun équipement supervisé n'est pas « perturbé ».
           `Aucun équipement supervisé sur ce périmètre (${num(total)} au parc)`
-        : `Réseau ${tone === "bad" ? "fortement perturbé" : "perturbé"} : ${num(down)} équipement(s) hors service sur ${num(
+        : `Réseau ${tone === "bad" ? "fortement perturbé" : "perturbé"} : ${num(down)} équipement${pluralS(down)} hors service sur ${num(
             n.nodes_supervised ?? total,
-          )} supervisé(s)`,
+          )} supervisé${pluralS(n.nodes_supervised ?? total)}`,
   );
   if (unsupervised && tone !== "info") {
-    parts.push(`${num(unsupervised)} non supervisé(s), comptés à part`);
+    parts.push(`${num(unsupervised)} non supervisé${pluralS(unsupervised)}, comptés à part`);
   }
   if (worst && tone !== "ok") {
     parts.push(
-      `le plus touché : ${worst.name}${childLevel && LEVEL[childLevel] ? ` (${LEVEL[childLevel].label.toLowerCase()})` : ""}, ${num(worst.down)} en panne`,
+      `le plus touché : ${worst.name}${childLevel && LEVEL[childLevel] ? ` (${LEVEL[childLevel].label.toLowerCase()})` : ""}, ${num(worst.down)} hors service`,
     );
   }
-  if (i) {
+  if (i && !i.itop_collected_at) {
+    parts.push("incidents iTop indisponibles (iTop jamais lu)");
+  } else if (i) {
     parts.push(
-      `${num(i.total)} incident(s) iTop ouvert(s)${
+      `${num(i.total)} incident${pluralS(i.total)} iTop ouvert${pluralS(i.total)}${
         // INC-38 : sans données iTop à jour, le dépassement n'est pas affirmé.
         i.sla_evaluable === false
           ? i.itop_stale
@@ -179,11 +181,11 @@ export function DashboardSummary() {
             ? `, dont ${num(i.sla_breached)} hors délai`
             : ""
       }${
-        i.unassigned ? ` et ${num(i.unassigned)} non affecté(s)` : ""
+        i.unassigned ? ` et ${num(i.unassigned)} non affecté${pluralS(i.unassigned)}` : ""
       }`,
     );
   }
-  if (n.alerts_critical) parts.push(`${num(n.alerts_critical)} alerte(s) critique(s) dans les outils`);
+  if (n.alerts_critical) parts.push(`${num(n.alerts_critical)} alerte${pluralS(n.alerts_critical)} critique${pluralS(n.alerts_critical)} dans les outils`);
   // INC-24 : le bandeau dit quelle source manque et ce qu'elle rend incomplet.
   const sources = sourcesSentence(health.data?.tools);
   if (sources) parts.push(sources);

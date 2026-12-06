@@ -45,6 +45,14 @@ const get = (url, params) => apiClient.get(url, { params }).then((r) => r.data);
 const post = (url, body) => apiClient.post(url, body).then((r) => r.data);
 const patch = (url, body) => apiClient.patch(url, body).then((r) => r.data);
 const put = (url, body) => apiClient.put(url, body).then((r) => r.data);
+const remove = (url, params) => apiClient.delete(url, { params }).then((r) => r.data);
+// Lectures iTop à la demande (INC-19) : le serveur s'arrête de lui-même au
+// bout de ITOP_LIVE_TIMEOUT_S (45 s) et renvoie « iTop n'a pas répondu ».
+// Le navigateur attend un peu plus, pour recevoir ce message explicite au
+// lieu de couper le premier sur un « service injoignable » trompeur.
+const ITOP_LIVE_TIMEOUT_MS = 55_000;
+const getItop = (url, params) =>
+  apiClient.get(url, { params, timeout: ITOP_LIVE_TIMEOUT_MS }).then((r) => r.data);
 
 /**
  * Encodage d'une clé d'alerte ou d'équipement pour une URL.
@@ -79,11 +87,14 @@ export const auth = {
   updateMe: (payload) => patch("/auth/me", payload),
   changePassword: (current_password, new_password) =>
     patch("/auth/me/password", { current_password, new_password }),
+  /** Première connexion d'un Chef NOC : nouvel identifiant ET nouveau mot de passe. */
+  firstLogin: (current_password, new_username, new_password) =>
+    post("/auth/me/first-login", { current_password, new_username, new_password }),
   revokeSessions: (userId) => post(`/auth/users/${userId}/revoke-sessions`),
 };
 
 /** Gestion des comptes — Chef NOC uniquement, sauf `list`. */
-/** Journal d'audit — lecture seule (Chef NOC, Directeur). */
+/** Journal d'audit — lecture seule (Chef NOC seul). */
 export const audit = {
   /** @param {object} params action, user_id, limit, offset */
   list: (params) => get("/audit", params),
@@ -104,7 +115,7 @@ export const users = {
 /* ------------------------------------------------------------------ */
 /** Seuils de disponibilité configurés côté serveur. */
 function withThresholds(data) {
-  applyThresholds(data?.thresholds);
+  applyThresholds(data?.thresholds, data?.metric_thresholds);
   return data;
 }
 
@@ -163,14 +174,19 @@ export const itopIncidents = {
    * ⚠️ INTERROGE iTop (tickets ouverts sur la période, clos ou non), cache de 5 min.
    * @param {object} params days, region, province, site, search, severity, status, offset, limit
    */
-  history: (params) => get("/incidents/history", params),
+  history: (params) => getItop("/incidents/history", params),
   /** Ticket iTop + vue des outils sur l'équipement + alertes associées. */
   get: (incidentKey) => get(`/incidents/${key(incidentKey)}`),
+  /** Rattache un ticket sans CI à un équipement (AM-19), journalisé. */
+  link: ({ ticketKey, nodeId, note }) =>
+    post("/incidents/links", { ticket_key: ticketKey, node_id: nodeId, note: note || null }),
+  /** Retire un rattachement saisi dans le NOC, journalisé. */
+  unlink: (ticketKey) => remove("/incidents/links", { ticket_key: ticketKey }),
   /**
    * ⚠️ INTERROGE iTop (tickets résolus de la période), cache de 5 min.
    * @param {object} params group_by (region|province|site|node), days, region, province, site
    */
-  sla: (params) => get("/sla/incidents", params),
+  sla: (params) => getItop("/sla/incidents", params),
 };
 
 /**
@@ -230,6 +246,7 @@ export const nodes = {
    * sans que rien ne le signale.
    */
   coverage: (params) => get("/nodes/coverage", params),
+  supervision: (params) => get("/nodes/supervision", params),
   get: (nodeId) => get(`/nodes/${key(nodeId)}`),
 };
 
@@ -253,12 +270,15 @@ export const metrics = {
     get(`/nodes/${key(nodeId)}/metrics`, { metric, period }),
   nodeLatest: (nodeId) => get(`/nodes/${key(nodeId)}/metrics-latest`),
   networkSeries: (params = {}) => get("/network/series", params),
+  /** Top des liens dégradés à l'instant : liens hors service, liens chargés. */
+  networkLinks: (params = {}) => get("/network/links", params),
 };
 
 /* ------------------------------------------------------------------ */
 /* Tendances — agrégats journaliers, pas d'appel aux outils sources      */
 /* ------------------------------------------------------------------ */
 export const kpi = {
+  catalog: (params) => get("/kpi/catalog", params),
   /** @param {object} params days, site */
   trend: (params) => get("/kpi/trend", params),
   /** @param {object} params year, month, site */
@@ -270,7 +290,7 @@ export const kpi = {
    * récurrence, causes, réouvertures, organisations. ⚠️ Lit l'historique iTop.
    * @param {object} params days, region, province, site
    */
-  incidents: (params) => get("/kpi/incidents", params),
+  incidents: (params) => getItop("/kpi/incidents", params),
 };
 
 /* ------------------------------------------------------------------ */
@@ -285,7 +305,7 @@ export const sla = {
    */
   atRisk: (params) => get("/sla/at-risk", params),
   /** Engagements contractuels (SLT) déclarés dans iTop — interroge iTop. */
-  contract: () => get("/sla/contract"),
+  contract: () => getItop("/sla/contract"),
 };
 
 /* ------------------------------------------------------------------ */

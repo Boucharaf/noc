@@ -40,6 +40,7 @@ import os
 from urllib.parse import urlsplit
 
 from .base import SourceClient, ToolUnavailable
+from .formulas import confirmed_state
 from .models import Alert, Node, ToolHealth
 from .normalize import epoch_to_dt, locality_from_groups, outages_from_events
 
@@ -72,6 +73,15 @@ def _site_from_groups(groups) -> str | None:
             if name.lower().startswith(prefix):
                 return name.split("/", 1)[-1].split(":", 1)[-1].strip() or None
     return None
+
+
+def _interval_s(raw) -> float | None:
+    """check_interval, en unités de 60 s (interval_length par défaut). 0 :
+    contrôle à la demande, sans période."""
+    try:
+        return float(raw) * 60 or None
+    except (TypeError, ValueError):
+        return None
 
 
 def _json_since(record: dict):
@@ -228,6 +238,8 @@ class NagiosClient(SourceClient):
                 definition = definitions.get(name) or {}
                 groups = tuple(sorted(groups_by_host.get(name, ())))
                 in_downtime = int(host.get("scheduled_downtime_depth") or 0) > 0
+                measured_at = epoch_to_dt(int(host.get("last_check") or 0) // 1000)
+                interval = _interval_s(definition.get("check_interval"))
                 nodes.append(
                     Node(
                         tool=self.name,
@@ -238,8 +250,13 @@ class NagiosClient(SourceClient):
                         state=(
                             "maintenance"
                             if in_downtime
-                            else _JSON_HOST_STATE.get(host.get("status"), "unknown")
+                            else confirmed_state(
+                                _JSON_HOST_STATE.get(host.get("status"), "unknown"),
+                                measured_at, interval,
+                            )
                         ),
+                        measured_at=measured_at,
+                        check_interval_s=interval,
                         # Pas de filtre sur checks_enabled : un hôte en
                         # contrôles PASSIFS a ses contrôles actifs coupés et
                         # reste pourtant supervisé.
@@ -253,11 +270,13 @@ class NagiosClient(SourceClient):
         if self.mode == "livestatus":
             rows = await self._livestatus(
                 "GET hosts\nColumns: name alias address state has_been_checked "
-                "scheduled_downtime_depth groups\n"
+                "scheduled_downtime_depth groups last_check check_interval\n"
             )
             nodes = []
-            for name, alias, address, state, checked, downtime, groups in rows:
+            for name, alias, address, state, checked, downtime, groups, *rest in rows:
                 groups = tuple(sorted(groups or ()))
+                measured_at = epoch_to_dt(rest[0]) if rest else None
+                interval = _interval_s(rest[1]) if len(rest) > 1 else None
                 nodes.append(
                     Node(
                         tool=self.name,
@@ -270,8 +289,12 @@ class NagiosClient(SourceClient):
                             if downtime
                             else "silent"
                             if not checked
-                            else _LS_HOST_STATE.get(state, "unknown")
+                            else confirmed_state(
+                                _LS_HOST_STATE.get(state, "unknown"), measured_at, interval
+                            )
                         ),
+                        measured_at=measured_at,
+                        check_interval_s=interval,
                         groups=groups,
                         site=_site_from_groups(groups),
                         province=locality_from_groups(groups)["province"],

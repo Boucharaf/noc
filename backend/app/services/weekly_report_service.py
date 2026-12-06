@@ -3,9 +3,10 @@ Rapport hebdomadaire d'exploitation, envoyé par courriel (AM-27).
 
 Une page PDF pour la direction, chaque lundi matin, sur les sept jours
 écoulés : disponibilité (pondérée par le temps supervisé), pannes, MTTR et
-MTBF techniques, incidents iTop et respect des SLA, et les dix équipements
-les moins disponibles. Les chiffres sont ceux des écrans — mêmes services,
-mêmes règles (épisodes de panne, non supervisés à part).
+MTBF techniques, incidents iTop et respect des SLA, les dix équipements
+les moins disponibles et les alertes actives depuis plus de 7 jours (INC-13).
+Les chiffres sont ceux des écrans — mêmes services, mêmes règles
+(épisodes de panne, non supervisés à part).
 
 UN SEUL ENVOI PAR SEMAINE, quel que soit le nombre de processus backend :
 un verrou Redis par semaine ISO (SET NX) désigne celui qui envoie.
@@ -22,6 +23,14 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.services import availability_service, incident_service, live_service, pdf_font
+from app.services.report_service import SEVERITY_LABELS
+
+# Une donnée absente se nomme, comme dans le rapport mensuel (report_service).
+NO_DATA = "Aucune donnée"
+NOT_PROVIDED = "Non renseigné"
+# INC-13 : le rapport liste les alertes encore actives au-delà de ce délai.
+OLD_ALERT_DAYS = 7
+OLD_ALERT_ROWS = 15
 
 logger = logging.getLogger(__name__)
 
@@ -66,16 +75,41 @@ async def collect(db: Session, end: datetime | None = None) -> dict:
         ).get("totals")
     except (incident_service.IncidentsUnavailable, live_service.SnapshotUnavailable):
         data["incidents"] = data["sla"] = None
+    data["old_alerts"] = await _old_alerts()
     return data
 
 
+async def _old_alerts() -> dict | None:
+    """Alertes actives depuis plus de OLD_ALERT_DAYS jours (INC-13), les plus
+    anciennes d'abord. None si l'instantané des alertes est indisponible."""
+    from app.services import alerts_service
+
+    try:
+        listing = await alerts_service.list_alerts(limit=100_000)
+    except live_service.SnapshotUnavailable:
+        return None
+    threshold = OLD_ALERT_DAYS * 1440
+    old = [
+        alert for alert in listing["alerts"]
+        if (alert.get("age_minutes") or 0) > threshold
+    ]
+    old.sort(key=lambda alert: -(alert.get("age_minutes") or 0))
+    return {
+        "total": len(old),
+        "unacknowledged": sum(1 for alert in old if not alert.get("acknowledged")),
+        "obsolete": sum(1 for alert in old if alert.get("obsolete")),
+        "obsolete_after_days": listing.get("obsolete_after_days"),
+        "rows": old[:OLD_ALERT_ROWS],
+    }
+
+
 def _fmt_pct(value) -> str:
-    return "—" if value is None else f"{value:.2f} %".replace(".", ",")
+    return NO_DATA if value is None else f"{value:.2f} %".replace(".", ",")
 
 
 def _fmt_minutes(value) -> str:
     if value is None:
-        return "—"
+        return NO_DATA
     minutes = float(value)
     if minutes < 60:
         return f"{minutes:.0f} min"
@@ -154,18 +188,56 @@ def render_pdf(data: dict) -> str:
         pdf.set_font(font, "", 9)
         for row in rows[:10]:
             pdf.cell(80, 6, txt((row.get("name") or "")[:42]), border=1)
-            pdf.cell(50, 6, txt((row.get("site") or "—")[:26]), border=1)
+            pdf.cell(50, 6, txt((row.get("site") or NOT_PROVIDED)[:26]), border=1)
             pdf.cell(30, 6, txt(_fmt_pct(row.get("availability_pct"))), border=1, align="R")
             pdf.cell(25, 6, txt(row.get("down_count", 0)), border=1, align="R")
             pdf.ln(6)
     else:
         line("Classement", "pas encore d'historique")
+    pdf.ln(3)
+
+    section(f"Alertes actives depuis plus de {OLD_ALERT_DAYS} jours")
+    old = data.get("old_alerts")
+    if old is None:
+        line("Alertes en cours", "instantané indisponible au moment de la génération")
+    elif not old["total"]:
+        line("Alertes en cours", f"aucune alerte active depuis plus de {OLD_ALERT_DAYS} jours")
+    else:
+        line("Alertes concernées", str(old["total"]))
+        line("Dont non acquittées", str(old["unacknowledged"]))
+        line(
+            f"Dont « À revoir » (plus de {old.get('obsolete_after_days')} j sans acquittement)",
+            str(old["obsolete"]),
+        )
+        pdf.ln(2)
+        pdf.set_font(font, "B", 9)
+        heads = ((55, "Équipement"), (40, "Site"), (22, "Outil"), (22, "Gravité"), (20, "Âge"),
+                 (26, "Acquittée"))
+        for width, head in heads:
+            pdf.cell(width, 6, txt(head), border=1)
+        pdf.ln(6)
+        pdf.set_font(font, "", 9)
+        for alert in old["rows"]:
+            pdf.cell(55, 6, txt((alert.get("node_name") or NOT_PROVIDED)[:30]), border=1)
+            pdf.cell(40, 6, txt((alert.get("site") or NOT_PROVIDED)[:22]), border=1)
+            pdf.cell(22, 6, txt(str(alert.get("tool") or "")[:12]), border=1)
+            pdf.cell(22, 6, txt(SEVERITY_LABELS.get(alert.get("severity"), "Inconnue")), border=1)
+            pdf.cell(20, 6, txt(_fmt_minutes(alert.get("age_minutes"))), border=1, align="R")
+            pdf.cell(26, 6, txt("Oui" if alert.get("acknowledged") else "Non"), border=1)
+            pdf.ln(6)
+        if old["total"] > len(old["rows"]):
+            pdf.set_font(font, "I", 8)
+            pdf.cell(0, 5, txt(
+                f"… et {old['total'] - len(old['rows'])} autre(s) : voir l'écran Alertes."
+            ))
+            pdf.ln(5)
 
     pdf.ln(6)
     pdf.set_font(font, "I", 8)
     pdf.multi_cell(0, 4, txt(
-        "Disponibilité = temps où l'équipement répond ÷ temps supervisé. Une panne = un épisode continu "
-        "d'indisponibilité : les coupures rapprochées comptent pour une seule panne. Les "
+        "Disponibilité = temps où l'équipement répond ÷ temps supervisé. "
+        "Une panne = un épisode continu d'indisponibilité : "
+        "les coupures rapprochées comptent pour une seule panne. Les "
         f"équipements sans observation ne comptent ni en service ni en panne. "
         f"Généré le {data['generated_at']:%d/%m/%Y %H:%M} GMT."
     ))

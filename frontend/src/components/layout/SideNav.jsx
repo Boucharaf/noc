@@ -5,6 +5,7 @@ import {
   FileBarChart,
   Gauge,
   LayoutDashboard,
+  ListChecks,
   MapPinned,
   Plug,
   Radio,
@@ -20,7 +21,7 @@ import { NavLink } from "react-router-dom";
 import { PERMISSIONS, hasPermission, homeRoute } from "../../lib/permissions";
 import { useOverview } from "../../hooks/queries";
 import { useUiStore } from "../../store/ui";
-import { scopeLabel, useScopeStore } from "../../store/scope";
+import { fullScopeLabel, useScopeStore } from "../../store/scope";
 
 /**
  * Navigation latérale.
@@ -79,6 +80,7 @@ const SECTIONS = [
     items: [
       { to: "/performance", label: "Performance réseau", icon: Activity, permission: PERMISSIONS.VIEW_METRICS },
       { to: "/sla", label: "SLA & disponibilité", icon: Gauge, permission: PERMISSIONS.VIEW_SLA },
+      { to: "/kpi", label: "Référentiel KPI", icon: ListChecks, permission: PERMISSIONS.VIEW_KPI_CATALOG },
       { to: "/rapports", label: "Rapports", icon: FileBarChart, permission: PERMISSIONS.DOWNLOAD_REPORT },
     ],
   },
@@ -135,6 +137,11 @@ function NavBadge({ value, scoped, scopeName, label, hot }) {
   return (
     <span
       className="nav-badge num"
+      aria-label={
+        isScoped
+          ? `${label} : ${scoped} dans le périmètre, ${value ?? 0} sur tout le réseau`
+          : `${label} : ${value} sur tout le réseau`
+      }
       style={hot ? { background: "var(--state-down)" } : undefined}
       title={
         isScoped
@@ -199,7 +206,15 @@ export default function SideNav({
   // que ce soit. Quand un périmètre est choisi, le compteur du périmètre est
   // affiché devant (« 0 / 228 ») pour que le badge et la page concordent.
   const scope = useScopeStore();
-  const scopedView = Boolean(scope.region || scope.province || scope.site);
+  // INC-09 : tout filtre de la barre — localité, organisation, type ou
+  // recherche — fait un périmètre ; sinon le badge montrerait le total du
+  // réseau à côté d'une page filtrée par ministère.
+  const scopedView = Boolean(
+    scope.region || scope.province || scope.site || scope.organisation || scope.nodeType || scope.search?.trim(),
+  );
+  const scopeName = [fullScopeLabel(scope), scope.search?.trim() && `« ${scope.search.trim()} »`]
+    .filter(Boolean)
+    .join(" · ");
   const { data: overview } = useOverview({ global: true });
   const { data: local } = useOverview();
   const inScope = (pick) => (scopedView && local ? pick(local) ?? 0 : undefined);
@@ -221,7 +236,7 @@ export default function SideNav({
     nodesDown: {
       value: overview?.nodes_by_state?.down,
       scoped: inScope((o) => o.nodes_by_state?.down),
-      label: "Équipements en panne",
+      label: "Équipements hors service",
       hot: true,
     },
     toolsDown: { value: toolsDown, label: "Outils en erreur", hot: true },
@@ -274,11 +289,12 @@ export default function SideNav({
                       `nav-item ${isActive ? "active" : ""} ${collapsed ? "icon-only" : ""}`
                     }
                     title={collapsed ? item.label : undefined}
+                    aria-label={collapsed ? item.label : undefined}
                   >
                     <Icon size={19} strokeWidth={1.8} className="shrink-0" />
                     {!collapsed && <span className="truncate">{item.label}</span>}
                     {!collapsed && badge && (
-                      <NavBadge {...badge} scopeName={scopeLabel(scope)} />
+                      <NavBadge {...badge} scopeName={scopeName} />
                     )}
                   </NavLink>
                 );
@@ -312,7 +328,11 @@ export default function SideNav({
             </div>
           )}
           <div>
-            Périmètre : <b>{scopeLabel(scope)}</b>
+            Périmètre : <b>{scopeName}</b>
+          </div>
+          {/* Lecture des badges, dite en clair plutôt que devinée. */}
+          <div className="mt-0.5" style={{ opacity: 0.8 }}>
+            {scopedView ? "Badges : périmètre / tout le réseau" : "Badges : tout le réseau"}
           </div>
           <div className="mt-1.5" style={{ opacity: 0.8 }}>
             ANPTIC · Centre des opérations réseau

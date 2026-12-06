@@ -27,6 +27,7 @@ import contextlib
 import logging
 from datetime import date, datetime, timedelta, timezone
 
+from integrations.formulas import availability_pct
 from . import config
 from .state import SnapshotStore
 
@@ -176,11 +177,9 @@ def _drain(day: date) -> list[dict]:
                 # Disponibilité : part du temps supervisé où les équipements
                 # RÉPONDAIENT (en service ou dégradés, KPI-01). Les non supervisés (inconnu, muet) et
                 # la maintenance sortent du dénominateur (AM-29).
-                "fleet_availability_pct": round(
-                    100.0 * counters["responding_s"] / counters["supervised_s"], 2,
-                )
-                if counters["supervised_s"]
-                else None,
+                "fleet_availability_pct": availability_pct(
+                    counters["responding_s"], counters["supervised_s"], 2
+                ),
                 "responding_s": counters["responding_s"],
                 "supervised_s": counters["supervised_s"],
             }

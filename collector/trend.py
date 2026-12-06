@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 
+from integrations.formulas import in_service_pct
 from integrations.models import Alert
 
 from .merge import MergedNode, _normalise_name
@@ -80,8 +81,7 @@ def sample(
 
     def finish(bucket: dict) -> dict:
         # AM-29 : un état inconnu n'est ni en service ni en panne.
-        measured = bucket["up"] + bucket["deg"] + bucket["down"]
-        bucket["av"] = round(100.0 * bucket["up"] / measured, 2) if measured else None
+        bucket["av"] = in_service_pct({**bucket, "degraded": bucket["deg"]})
         return bucket
 
     return {

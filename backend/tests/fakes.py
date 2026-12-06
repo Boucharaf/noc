@@ -59,6 +59,7 @@ class MemoryStore:
         self.diffed = None
         self.published = []
         self.rollup = []
+        self.tool_logs = {}
 
     async def write_snapshot(self, nodes, alerts, meta):
         self.snapshot_written = True
@@ -83,6 +84,9 @@ class MemoryStore:
 
     async def write_tool_health(self, health):
         self.health.append(health)
+
+    async def write_tool_log(self, tool, **fields):
+        self.tool_logs.setdefault(tool, {}).update(fields)
 
     async def write_source_data(self, tool, collection, records, collected_at):
         self.sources[(tool, collection)] = {

@@ -20,7 +20,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
-from app.core.config import METRIC_TYPES, NODE_STATES, SEVERITIES
+from app.core.config import DERIVED_METRICS, METRIC_TYPES, NODE_STATES, SEVERITIES
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user, require_role
 from app.models import User
@@ -96,6 +96,8 @@ async def overview(
     search: str | None = Query(None, max_length=200),
     organisation: str | None = Query(None, max_length=200),
     node_type: str | None = Query(None, max_length=100),
+    # Fenêtre du MTTA des alertes (journal) : la période de la barre.
+    mtta_days: int = Query(30, ge=1, le=365),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -103,7 +105,7 @@ async def overview(
     périmètre demandé (tout le parc par défaut)."""
     try:
         return await kpi_service.live_summary(
-            db, region, province, site, search, organisation, node_type
+            db, region, province, site, search, organisation, node_type, mtta_days=mtta_days
         )
     except live_service.SnapshotUnavailable as exc:
         raise _unavailable(exc) from exc
@@ -294,6 +296,21 @@ async def node_states(
         raise _unavailable(exc) from exc
 
 
+@router.get("/nodes/supervision")
+async def node_supervision(
+    scope: Scope,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Couverture de supervision du périmètre, au total et par site."""
+    try:
+        return await node_service.supervision_coverage(
+            (await geo_service.scoped(db, **scope))[0]
+        )
+    except live_service.SnapshotUnavailable as exc:
+        raise _unavailable(exc) from exc
+
+
 @router.get("/nodes/coverage")
 async def node_coverage(
     scope: Scope,
@@ -458,9 +475,11 @@ async def network_top(
 
 @router.get("/network/series")
 async def network_series(
-    metric: str = Query("latency_ms", pattern=_one_of(METRIC_TYPES)),
+    # Mesures des outils, et mesures calculées par le NOC (gigue, utilisation).
+    metric: str = Query("latency_ms", pattern=_one_of((*METRIC_TYPES, *DERIVED_METRICS))),
     period: str = Query("24h", pattern=_PERIOD_PATTERN),
     sample: int = Query(12, ge=1, le=50),
+    previous: bool = Query(False, description="Période précédente de même durée"),
     region: str | None = Query(None, max_length=200),
     province: str | None = Query(None, max_length=200),
     site: str | None = Query(None, max_length=150),
@@ -483,8 +502,25 @@ async def network_series(
             organisation=organisation, node_type=node_type,
         )
         return await metrics_service.network_series(
-            metric, period, sample, None, organisation, node_type, nodes=nodes
+            metric, period, sample, None, organisation, node_type, nodes=nodes,
+            previous=previous,
         )
+    except live_service.SnapshotUnavailable as exc:
+        raise _unavailable(exc) from exc
+
+
+@router.get("/network/links")
+async def network_links(
+    scope: Scope,
+    limit: int = Query(20, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Top des liens dégradés à l'instant (AM-36) : liens surveillés hors
+    service, puis équipements dont les liens sont les plus chargés."""
+    try:
+        nodes, _alerts, _incidents = await geo_service.scoped(db, **scope)
+        return metrics_service.degraded_links(nodes, await live_service.get_latest(), limit)
     except live_service.SnapshotUnavailable as exc:
         raise _unavailable(exc) from exc
 
@@ -492,13 +528,28 @@ async def network_series(
 # ---------------------------------------------------------------------------
 # Interopérabilité
 # ---------------------------------------------------------------------------
+@router.get("/kpi/catalog")
+async def kpi_catalog(
+    scope: Scope,
+    hours: int = Query(24, ge=1, le=8760),
+    ids: str | None = Query(None, max_length=400, pattern=r"^KPI-\d{2}(,KPI-\d{2})*$"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("directeur", "chef_noc", "technicien")),
+):
+    """Les 29 KPI du référentiel : fiche, valeur ou raison de l'indisponibilité."""
+    from app.services import kpi_catalog as catalog
+
+    return await catalog.evaluate(db, scope, hours, ids.split(",") if ids else None)
+
+
 @router.get("/interop/status")
 async def interop_status(
-    current_user: User = Depends(require_role("directeur", "chef_noc", "technicien")),
+    current_user: User = Depends(get_current_user),
 ):
     """État de la chaîne de collecte. Reste servi même quand tout le reste
     ne l'est plus — c'est précisément à ce moment qu'on en a besoin."""
-    return await interop_service.status()
+    # Tous les profils voient quelle source manque ; le message brut, non.
+    return await interop_service.status(current_user.role)
 
 
 @router.get("/interop/merge")

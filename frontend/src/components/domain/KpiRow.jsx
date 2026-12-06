@@ -1,7 +1,7 @@
 import Stat from "../ui/Stat";
 import { availabilityColor, classHint, thresholdTarget } from "../../lib/vocabulary";
 import { complianceColor } from "../../lib/itop";
-import { num, pct } from "../../lib/format";
+import { periodBasis, pluralS, num, pct } from "../../lib/format";
 import {
   useHistoryRanking,
   useKpiTrend,
@@ -38,10 +38,9 @@ function healthColor(score) {
 }
 
 function healthHelp(health, o) {
-  const parts = [
-    "Indice 0–100 qui résume l'état du réseau en un chiffre.",
-    "Calcul (pondérations proposées, à valider par la direction) : 40 % disponibilité, 20 % incidents (−10 points par incident critique ouvert), 20 % alertes critiques (−10 points par alerte critique non acquittée), 20 % couverture de supervision.",
-  ];
+  // Définition, calcul et source viennent du glossaire (« Santé réseau ») ;
+  // ici, seulement ce que le calcul du jour a donné.
+  const parts = [];
   if (health?.components) {
     parts.push(
       `Détail : ${Object.entries(health.components)
@@ -58,10 +57,10 @@ function healthHelp(health, o) {
   }
   if (health?.missing?.length) {
     parts.push(
-      `Composante(s) écartée(s), faute de donnée : ${health.missing.map((key) => COMPONENT_LABEL[key]).join(", ")}.`,
+      `Écarté du calcul, faute de donnée : ${health.missing.map((key) => COMPONENT_LABEL[key]).join(", ")}.`,
     );
   }
-  return parts.join(" ");
+  return parts.join(" ") || undefined;
 }
 
 export default function KpiRow() {
@@ -69,7 +68,7 @@ export default function KpiRow() {
   const days = windowDays(hours);
   const period = windowLabel(hours);
   const overview = useOverview();
-  const history = useHistoryRanking({ kind: "node", days, limit: 1 });
+  const history = useHistoryRanking({ kind: "node", days, hours, limit: 1 });
   const sla = useSlaIncidents({ days });
   const live = useLiveTrend();
   const daily = useKpiTrend(days);
@@ -90,7 +89,7 @@ export default function KpiRow() {
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
-      <Stat
+      <Stat query={overview}
         emphasis
         label="Santé réseau"
         value={health?.score == null ? "Non évaluable" : `${health.score}`}
@@ -108,7 +107,7 @@ export default function KpiRow() {
         help={healthHelp(health, o)}
         footer="instantané · calcul NOC"
       />
-      <Stat
+      <Stat query={history}
         label="Disponibilité"
         value={availability == null ? "Non évaluable" : pct(availability, 2)}
         color={availabilityColor(availability)}
@@ -121,39 +120,47 @@ export default function KpiRow() {
             : classHint(history.data.classes) ??
               `parc en service à l'instant : ${pct(o?.fleet_availability_pct, 1)}`
         }
-        footer={`${period} · journal historique`}
+        footer={availability == null ? `${period} · journal historique` : periodBasis(history.data.basis)}
         sources="fleet"
       />
-      <Stat
-        label="Équipements HS"
-        value={num(o ? (o.nodes_by_state?.down ?? 0) : null)}
-        color={o?.nodes_by_state?.down ? "var(--state-down)" : "var(--state-up)"}
-        hint={o?.nodes_unsupervised ? `${num(o.nodes_unsupervised)} non supervisé(s) à part` : undefined}
+      <Stat query={overview}
+        label="Équipements hors service"
+        // Sans équipement supervisé, « 0 hors service » serait une affirmation
+        // que rien ne mesure.
+        value={o?.nodes_supervised ? num(o.nodes_by_state?.down ?? 0) : o ? "Non supervisé" : num(null)}
+        color={
+          !o?.nodes_supervised
+            ? undefined
+            : o.nodes_by_state?.down
+              ? "var(--state-down)"
+              : "var(--state-up)"
+        }
+        sources="fleet"
+        hint={o?.nodes_unsupervised ? `${num(o.nodes_unsupervised)} non supervisé${pluralS(o.nodes_unsupervised)} à part` : undefined}
         spark={downSpark}
         invertDelta
         footer="instantané · outils de supervision"
         to={canNodes ? "/equipements?state=down" : undefined}
       />
-      <Stat
+      <Stat query={overview}
         label="Incidents ouverts"
-        value={num(o?.incidents_total)}
+        value={o && o.incidents_total == null ? "Indisponible" : num(o?.incidents_total)}
         color={o?.incidents_critical ? "var(--sev-critical)" : undefined}
-        hint={o && `${num(o.incidents_critical)} critique(s) · ${num(o.incidents_unassigned)} non affecté(s)`}
+        hint={o?.incidents_total != null && `${num(o.incidents_critical)} critique${pluralS(o.incidents_critical)} · ${num(o.incidents_unassigned)} non affecté${pluralS(o.incidents_unassigned)}`}
         footer="instantané · iTop"
         sources="incidents"
         to={canIncidents ? "/incidents" : undefined}
       />
-      <Stat
+      <Stat query={overview}
         label="Alertes critiques non acquittées"
-        value={num(critical)}
-        color={critical ? "var(--sev-critical)" : "var(--state-up)"}
+        value={o && critical == null ? "Indisponible" : num(critical)}
+        color={critical == null ? undefined : critical ? "var(--sev-critical)" : "var(--state-up)"}
         hint={o?.alerts_obsolete ? `dont ${num(o.alerts_obsolete_critical)} à revoir (> 30 j)` : undefined}
-        help="Alertes critiques des outils que personne n'a encore prises en compte. Celles actives depuis plus de 30 jours sont marquées « À revoir »."
         footer="instantané · outils de supervision"
         sources="alerts"
         to={canAlerts ? "/alertes?severity=critical" : undefined}
       />
-      <Stat
+      <Stat query={sla}
         label="SLA respecté"
         value={
           sla.isError
@@ -169,9 +176,8 @@ export default function KpiRow() {
             ? "historique iTop indisponible"
             : totals?.compliance_pct == null
               ? "aucun incident évalué"
-              : `sur ${num(totals.evaluated)} incident(s) évalué(s)`
+              : `sur ${num(totals.evaluated)} incident${pluralS(totals.evaluated)} évalué${pluralS(totals.evaluated)}`
         }
-        help="Part des incidents résolus dans leur délai, parmi les incidents évalués : résolus avec un objectif, ou encore ouverts mais déjà hors délai."
         footer={`${period} · iTop`}
         sources="sla"
         to={canSla ? "/sla" : undefined}

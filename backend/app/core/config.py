@@ -104,6 +104,66 @@ AVAILABILITY_THRESHOLDS = {
     "access": _threshold("AVAILABILITY_THRESHOLDS_ACCESS", "99,97"),
     "fleet": _threshold("FLEET_THRESHOLDS", "98,90"),
 }
+# Seuils de PERFORMANCE (KPI-19 à KPI-24), « plus haut = pire » : deux bornes
+# « orange,rouge » — vert sous l'orange, rouge au-delà du rouge. PROPOSÉS par
+# l'agence et à valider par les responsables techniques.
+#
+# Ils dépendent de la CLASSE DE LIAISON (rôle de l'équipement, normalisé par le
+# collecteur) : une latence de 600 ms est normale sur un VSAT géostationnaire
+# et alarmante sur de la fibre. Classes : default (fibre, cuivre, LAN), radio
+# (faisceau hertzien, PTP), vsat. Les valeurs radio et vsat ci-dessous sont des
+# points de départ, à confirmer sur les mesures réelles.
+#
+# Surcharge : THRESHOLD_<MESURE>[_<CLASSE>]="orange,rouge", par exemple
+# THRESHOLD_LATENCY_MS="50,150" ou THRESHOLD_LATENCY_MS_VSAT="700,1000".
+LINK_CLASSES = ("default", "radio", "vsat")
+_METRIC_BAND_DEFAULTS = {
+    "latency_ms": {"default": "50,150", "radio": "80,200", "vsat": "700,1000"},
+    "packet_loss_pct": {"default": "0.5,2", "radio": "1,3", "vsat": "1,3"},
+    # Gigue : objectif unique < 30 ms (voix, visio) — orange = rouge.
+    "jitter_ms": {"default": "30,30", "radio": "30,30", "vsat": "50,50"},
+    "bandwidth_util_pct": {"default": "70,85"},
+    "cpu_pct": {"default": "80,90"},
+    "ram_pct": {"default": "80,90"},
+    "disk_pct": {"default": "80,90"},
+}
+
+
+def _band(name: str, default: str) -> tuple[float, float]:
+    for raw in (os.getenv(name, ""), default):
+        try:
+            orange, red = (float(item) for item in raw.split(","))
+        except ValueError:
+            continue
+        if 0 <= orange <= red:
+            return orange, red
+    raise ValueError(name)
+
+
+METRIC_BANDS: dict[str, dict[str, tuple[float, float]]] = {}
+for _metric, _classes in _METRIC_BAND_DEFAULTS.items():
+    _prefix = f"THRESHOLD_{_metric.upper()}"
+    _base = _band(_prefix, _classes["default"])
+    METRIC_BANDS[_metric] = {
+        # Une classe sans valeur propre reprend la valeur par défaut CONFIGURÉE.
+        _cls: _base if _cls == "default" else _band(
+            f"{_prefix}_{_cls.upper()}", _classes.get(_cls) or f"{_base[0]},{_base[1]}"
+        )
+        for _cls in LINK_CLASSES
+    }
+
+# Rôles d'équipement (collector/curate.py) qui fixent la classe de liaison.
+LINK_CLASS_OF_ROLE = {"Faisceau hertzien": "radio", "Terminal VSAT": "vsat"}
+
+# Mesures CALCULÉES par le NOC à partir des mesures des outils (KPI-21, KPI-22).
+DERIVED_METRICS = ("jitter_ms", "bandwidth_util_pct")
+
+
+def link_class(node: dict | None) -> str:
+    """Classe de liaison d'un équipement, d'après son rôle normalisé."""
+    return LINK_CLASS_OF_ROLE.get((node or {}).get("role") or "", "default")
+
+
 # Fenêtre de la disponibilité du score Santé réseau (KPI-26), en jours.
 HEALTH_AVAILABILITY_DAYS = max(1, int(os.getenv("HEALTH_AVAILABILITY_DAYS", "1")))
 

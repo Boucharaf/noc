@@ -35,6 +35,7 @@ def _serialize(user: User) -> dict:
         "team": user.team,
         "has_pin": user.pin_hash is not None,
         "must_change_password": bool(user.must_change_password),
+        "must_change_username": bool(user.must_change_username),
         "last_login_at": user.last_login_at,
     }
 
@@ -88,6 +89,9 @@ def create_user(db: Session, payload: dict) -> dict:
         team=payload.get("team"),
         is_active=True,
         must_change_password=True,
+        # Un compte Chef NOC change aussi son identifiant à la première
+        # connexion : celui que le créateur lui a donné est connu d'un tiers.
+        must_change_username=payload["role"] == "chef_noc",
     )
     _require_address_for_notifications(user)
     db.add(user)

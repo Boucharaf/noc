@@ -164,3 +164,44 @@ def test_pdf_text_has_no_question_mark():
     _family, text = pdf_font.setup(FPDF())
     assert "?" not in text("Écart — 98,5 % → ≤ 4 h · l’œuvre…")
     assert report_service._fmt(98.5, " %") == "98,50 %"
+
+
+def test_new_chef_noc_must_change_username_and_password_together(client):
+    """Le Chef NOC change ses identifiants à sa toute première connexion."""
+    from app.routes import users as users_routes
+
+    client.app.include_router(users_routes.router)
+    db = client.app.dependency_overrides[get_db]()
+    chef = db.get(User, 1)
+    chef.must_change_password = chef.must_change_username = True
+    db.commit()
+    body = client.post(
+        "/api/auth/login", json={"username": "chef", "password": "mot-de-passe-solide"}
+    ).json()
+    assert body["user"]["must_change_username"] is True
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    refused = client.get("/api/users", headers=headers)
+    assert refused.json()["detail"]["error"] == "credentials_change_required"
+    # Changer le seul mot de passe ne suffit pas : l'identifiant resterait connu.
+    assert client.patch("/api/auth/me/password", headers=headers, json={
+        "current_password": "mot-de-passe-solide", "new_password": "un-autre-mot-de-passe",
+    }).status_code == 403
+    assert client.get("/api/auth/me", headers=headers).status_code == 200
+
+    def first_login(username, password, current="mot-de-passe-solide"):
+        return client.post("/api/auth/me/first-login", headers=headers, json={
+            "current_password": current, "new_username": username, "new_password": password,
+        }).status_code
+
+    assert first_login("CHEF", "un-autre-mot-de-passe") == 422          # même identifiant
+    assert first_login("agent", "un-autre-mot-de-passe") == 409         # identifiant pris
+    assert first_login("chef.ouaga", "mot-de-passe-solide") == 422      # même mot de passe
+    assert first_login("chef ouaga", "un-autre-mot-de-passe") == 422    # format refusé
+    assert first_login("chef.ouaga", "un-autre-mot-de-passe", "faux") == 401
+    assert first_login("chef.ouaga", "un-autre-mot-de-passe") == 204
+    db.refresh(chef)
+    assert (chef.username, chef.must_change_username, chef.must_change_password) == (
+        "chef.ouaga", False, False)
+    assert auth_service.verify_password("un-autre-mot-de-passe", chef.password_hash)
+    # Plus rien à changer : la route ne sert qu'une fois.
+    assert first_login("chef.bobo", "encore-un-mot-de-passe", "un-autre-mot-de-passe") == 409

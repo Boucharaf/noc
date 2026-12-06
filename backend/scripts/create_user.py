@@ -106,6 +106,9 @@ def _upsert(session, *, username: str, role: str, full_name: str,
             pin_hash=auth_service.hash_pin(pin) if pin else None,
             is_active=True,
             must_change_password=True,
+            # Le premier Chef NOC (compte « chefnoc » de l'installation) change
+            # aussi son identifiant à sa toute première connexion.
+            must_change_username=role == "chef_noc",
         )
         session.add(user)
         return f"+ {username} ({role}) créé"

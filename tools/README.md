@@ -193,6 +193,16 @@ l'archive publiée par Combodo sur GitHub.
   lecture seule, on retient la combinaison la plus étroite qui couvre ce que
   le NOC lit.
 
+* **Le compte d'administration reçoit aussi « REST Services User »**, à
+  chaque démarrage (`grant_admin_rest` dans `docker-entrypoint.sh`). Ce n'est
+  pas pour le collecteur, qui lit avec le compte de service, mais pour le
+  provisionnement (`docker compose --profile provision run --rm provision`),
+  qui écrit l'organisation, la localité et les CI avec ce compte. Sans ce
+  profil, iTop répond « This user is not authorized to use the web
+  services ». Seuls les profils manquants sont ajoutés ; `ITOP_ADMIN_REST=false`
+  désactive l'étape. Image de laboratoire uniquement : en production, le
+  compte d'administration de l'agence n'a pas à ouvrir l'API REST.
+
 ### `nagios/` — Nagios Core 4.5.12
 
 Image `jasonrivers/nagios`, version épinglée. Le collecteur lit les CGI JSON

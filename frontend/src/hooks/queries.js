@@ -34,7 +34,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import * as api from "../api/noc";
-import { usePeriodStore, useUiStore } from "../store/ui";
+import { usePeriodStore, useUiStore, useWindowStore } from "../store/ui";
 import { placeParams, useScopeParams } from "../store/scope";
 
 export const REFRESH = Object.freeze({
@@ -64,9 +64,11 @@ export function usePeriodParams() {
  * outils, incidents iTop. `{ global: true }` ignore le périmètre — pour les
  * compteurs de navigation, qui portent sur tout le réseau.
  */
-export function useOverview({ global = false } = {}) {
+export function useOverview({ global = false, mttaDays } = {}) {
   const scope = useScopeParams();
-  const params = global ? {} : scope;
+  // `mttaDays` : fenêtre du MTTA des alertes (journal), la période de la
+  // barre sur l'écran SLA. Absent : 30 jours, valeur par défaut du backend.
+  const params = { ...(global ? {} : scope), ...(mttaDays ? { mtta_days: mttaDays } : {}) };
   return useQuery({
     queryKey: ["overview", params],
     queryFn: () => api.overview.summary(params),
@@ -395,7 +397,7 @@ export function periodFromHours(hours) {
  * `nb_nodes` est le nombre d'équipements ayant contribué à cette minute,
  * qui peut être inférieur à la taille totale de l'échantillon.
  */
-export function useNetworkSeries({ metric, metricType, period, hours, sample, site, organisation, nodeType } = {}) {
+export function useNetworkSeries({ metric, metricType, period, hours, sample, site, organisation, nodeType, previous = false, enabled = true } = {}) {
   const metricKey = metric ?? metricType ?? "latency_ms";
   const periodKey = period ?? (hours ? periodFromHours(hours) : "24h");
   const sampleSize = sample ?? 12;
@@ -410,8 +412,10 @@ export function useNetworkSeries({ metric, metricType, period, hours, sample, si
     // le filtre global et la courbe ignorait organisation et type.
     organisation: organisation ?? scope.organisation,
     node_type: nodeType ?? scope.node_type,
+    ...(previous ? { previous: true } : {}),
   };
   return useQuery({
+    enabled,
     queryKey: ["metrics", "network", params],
     queryFn: () => api.metrics.networkSeries(params),
     select: (data) => ({
@@ -424,7 +428,10 @@ export function useNetworkSeries({ metric, metricType, period, hours, sample, si
       population_nodes: data?.population_nodes ?? 0,
       measurable_nodes: data?.measurable_nodes ?? 0,
       contributing_nodes: data?.contributing_nodes ?? 0,
+      span_s: data?.span_s ?? null,
       source_errors: data?.source_errors ?? [],
+      // « not_published » | « building » | « partial » | « ok » | « source_error ».
+      history_status: data?.history_status ?? null,
     }),
     refetchInterval: false,
     staleTime: 60_000,
@@ -468,6 +475,18 @@ export function useNetworkRanking(options = {}) {
   });
 }
 
+/** Top des liens dégradés du périmètre, à l'instant (AM-36). */
+export function useDegradedLinks(limit = 10) {
+  const scope = useScopeParams();
+  const params = { ...scope, limit };
+  return useQuery({
+    queryKey: ["metrics", "links", params],
+    queryFn: () => api.metrics.networkLinks(params),
+    refetchInterval: useInterval(REFRESH.OPERATIONAL),
+    staleTime: 30_000,
+  });
+}
+
 /* ================================================================== */
 /* Tendances — agrégats journaliers                                    */
 /* ================================================================== */
@@ -494,6 +513,19 @@ export function useKpiTrend(options = {}) {
   });
 }
 
+/** Référentiel des KPI (backend : kpi_catalog). `ids` : sous-ensemble. */
+export function useKpiCatalog(ids) {
+  const scope = useScopeParams();
+  const hours = useWindowStore((s) => s.hours);
+  const params = { ...scope, hours, ...(ids ? { ids: ids.join(",") } : {}) };
+  return useQuery({
+    queryKey: ["kpi", "catalog", params],
+    queryFn: () => api.kpi.catalog(params),
+    refetchInterval: useInterval(REFRESH.ANALYTIC),
+    retry: (count, error) => error?.response?.status !== 403 && count < 1,
+  });
+}
+
 export function useKpiMonthly(params) {
   const period = usePeriodParams();
   // Agrégats rangés par localité : organisation et type ne s'y appliquent pas.
@@ -515,6 +547,7 @@ export function useKpiMonthly(params) {
         // lire 3,4 alertes simultanées comme « 3 incidents dans le mois ».
         kpi: {
           network_availability_pct: current.availability_pct,
+          availability_basis: current.basis,
           avg_active_alerts: current.avg_alerts,
           avg_active_critical: current.avg_critical,
           avg_nodes_down: current.avg_down,
@@ -655,12 +688,13 @@ export function useHistoryMonth({ year, month }) {
 }
 
 /** Équipements ou liens les moins disponibles sur la période, dans le périmètre. */
-export function useHistoryRanking({ kind = "node", days = 30, limit = 15 } = {}) {
-  // Agrégats rangés par localité : organisation et type ne s'y appliquent pas.
-  const place = placeParams(useScopeParams());
+export function useHistoryRanking({ kind = "node", days = 30, hours, limit = 15 } = {}) {
+  // Période exacte (`hours`) et périmètre complet, organisation et type compris.
+  const { search: _search, ...scope } = useScopeParams();
+  const params = { kind, days, limit, ...(hours ? { hours } : {}), ...scope };
   return useQuery({
-    queryKey: ["history", "ranking", kind, days, limit, place],
-    queryFn: () => api.history.ranking({ kind, days, limit, ...place }),
+    queryKey: ["history", "ranking", params],
+    queryFn: () => api.history.ranking(params),
     refetchInterval: useInterval(REFRESH.ANALYTIC),
   });
 }
@@ -673,6 +707,21 @@ export function useSlaContract() {
     staleTime: 5 * 60_000,
     retry: false,
   });
+}
+
+/** Rattachement manuel ticket → équipement (AM-19) : pose et retrait. */
+export function useTicketLink() {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    Promise.all(
+      ["incidents", "kpi", "sla", "geo", "overview"].map((root) =>
+        queryClient.invalidateQueries({ queryKey: [root] }),
+      ),
+    );
+  return {
+    link: useMutation({ mutationFn: api.itopIncidents.link, onSuccess: refresh }),
+    unlink: useMutation({ mutationFn: api.itopIncidents.unlink, onSuccess: refresh }),
+  };
 }
 
 export function useUpdateSlaTarget() {
@@ -718,14 +767,8 @@ export function useInterop() {
       // tronqué à la page reçue, il sous-compterait les outils sans le dire.
       const completeInventory =
         nodes.data && (nodes.data.total ?? 0) <= (nodes.data.items?.length ?? 0);
-      const configuredTools = (data?.tools ?? []).filter((tool) => tool.configured);
       return {
       ...data,
-      // Lus par la barre du haut et la navigation (AppShell) : absents de la
-      // réponse du backend, ils valaient `undefined` et l'indicateur
-      // « outils en panne » affichait NaN.
-      tools_total: configuredTools.length,
-      tools_healthy: configuredTools.filter((tool) => tool.reachable && !tool.stale && !tool.data_until).length,
       tools: (data?.tools ?? []).map((tool) => {
         const toolNodes = nodes.data?.items?.filter((node) =>
           (node.source_tools ?? []).includes(tool.tool),
@@ -742,23 +785,15 @@ export function useInterop() {
         const completeAlertList = alerts.data && !alerts.data.truncated;
         return {
           ...tool,
-          // Un outil sans URL n'est pas « en erreur » : il n'est pas branché.
-          state: tool.not_configured
-            ? "not_configured"
-            : tool.never_collected
-              ? "unknown"
-              : tool.reachable
-                ? (tool.stale || tool.data_until ? "stale" : "ok")
-                : "error",
           last_run_at: tool.checked_at,
           detail: tool.not_configured
             ? "URL non renseignée dans .env — connecteur inactif"
             : tool.error ?? (tool.data_until ? `Source arrêtée : dernière donnée le ${new Date(tool.data_until).toLocaleString("fr-FR", { timeZone: "Africa/Ouagadougou" })}` : tool.version) ?? "Aucun détail fourni",
           nb_nodes: tool.nb_nodes ?? (completeInventory ? toolNodes : null),
+          // Source jamais lue : « — », un décompte vaudrait un faux zéro.
           nb_technical_alerts:
-            tool.nb_technical_alerts ??
-            (completeAlertList ? toolAlerts : null),
-          nb_itsm_tickets: completeAlertList ? toolTickets : null,
+            tool.last_success_at && completeAlertList ? toolAlerts : null,
+          nb_itsm_tickets: tool.last_success_at && completeAlertList ? toolTickets : null,
           nb_metrics: tool.nb_metrics ?? null,
         };
       }),
@@ -807,6 +842,7 @@ export function useMaintenanceWindows(scope = "all", { global = false } = {}) {
 /** Préréglages : ce que chaque barre de recherche propose. */
 export const SUGGEST_KINDS = {
   global: "region,province,site,node,incident",
+  equipment: "node",
   incident: "incident",
   alert: "alert,node",
   node: "node,site",
@@ -945,13 +981,16 @@ export function useAlertSummary() {
     ...overview,
     data: data
       ? {
-          total_open: data.alerts_total ?? 0,
-          unacknowledged: data.alerts_unacknowledged ?? 0,
-          critical: data.alerts_by_severity?.critical ?? 0,
-          high: data.alerts_by_severity?.high ?? 0,
-          medium: data.alerts_by_severity?.medium ?? 0,
-          low: data.alerts_by_severity?.low ?? 0,
-          total: data.nodes_total ?? 0,
+          // `null` : aucune source d'alertes n'a jamais répondu. Jamais 0.
+          total_open: data.alerts_total ?? null,
+          unacknowledged: data.alerts_unacknowledged ?? null,
+          ...Object.fromEntries(
+            ["critical", "high", "medium", "low"].map((key) => [
+              key,
+              data.alerts_by_severity ? data.alerts_by_severity[key] ?? 0 : null,
+            ]),
+          ),
+          total: data.nodes_total ?? null,
           // Décomptes par état : `null` tant que /nodes/states n'a pas
           // répondu (ou a échoué). Un « 0 en panne » affiché à la place
           // d'une donnée manquante se lit « tout va bien ».
@@ -1001,14 +1040,7 @@ export function useNetworkKpi() {
           // outil (en service, dégradé, en panne) : `nodes_supervised`, la
           // même base que la disponibilité (AM-29). Inconnus et muets n'en
           // font pas partie (INC-03 : « 9/9 remontent » avec « Vu : jamais »).
-          nodes_reporting:
-            data.nodes_supervised ??
-            (data.nodes_total == null
-              ? null
-              : data.nodes_total -
-                (data.nodes_unknown ?? 0) -
-                (data.nodes_silent ?? 0) -
-                (data.nodes_maintenance ?? 0)),
+          nodes_reporting: data.nodes_supervised ?? null,
           // Disponibilité : déduite de l'état du parc. Latence, pertes,
           // débits, CPU… : dernières valeurs relevées par le collecteur
           // auprès des outils qui les fournissent (Zabbix, Centreon), et
@@ -1101,64 +1133,14 @@ export function useIncident(alertKey) {
   return { ...query, data: query.data ? toIncident(query.data) : undefined };
 }
 
+/** Couverture de supervision du périmètre, calculée par le backend. */
 export function useCoverage() {
-  const coverage = useNodeCoverage();
-  const nodes = useNodes({ limit: 2000 });
-  return {
-    ...coverage,
-    isLoading: coverage.isLoading || nodes.isLoading,
-    isPending: coverage.isPending || nodes.isPending,
-    data: coverage.data && nodes.data
-      ? (() => {
-          const inventory = nodes.data.items ?? [];
-          const total = nodes.data.total ?? inventory.length;
-          // Calculée sur la page reçue, la couverture n'est juste que si la
-          // page contient tout le parc.
-          const complete = inventory.length >= total;
-          // « Supervisé » = vu par au moins un outil de SUPERVISION. iTop est
-          // un référentiel : un équipement connu de la seule CMDB est
-          // précisément un équipement non supervisé. Compter toute source
-          // donnait une couverture de 100 % par construction.
-          const isMonitored = (node) =>
-            (node.source_tools ?? []).some((tool) => tool !== "itop");
-          const monitored = inventory.filter(isMonitored).length;
-          const bySite = Object.values(
-            inventory.reduce((groups, node) => {
-              const site = node.locality || "Site non renseigné";
-              const row = groups[site] ?? {
-                locality: site,
-                locality_id: site,
-                region: null,
-                ministry: null,
-                total_assets: 0,
-                monitored_assets: 0,
-                unmonitored_assets: 0,
-              };
-              row.total_assets += 1;
-              if (isMonitored(node)) row.monitored_assets += 1;
-              else row.unmonitored_assets += 1;
-              groups[site] = row;
-              return groups;
-            }, {}),
-          ).map((row) => ({
-            ...row,
-            coverage_pct: row.total_assets
-              ? Math.round((1000 * row.monitored_assets) / row.total_assets) / 10
-              : null,
-          }));
-          return {
-            total_assets: total,
-            monitored_assets: complete ? monitored : null,
-            unmonitored_assets: complete ? Math.max(0, total - monitored) : null,
-            coverage_pct: complete && total ? Math.round((1000 * monitored) / total) / 10 : null,
-            as_of: null,
-            source: "instantané de collecte",
-            is_complete_inventory: complete,
-            by_locality: bySite,
-          };
-        })()
-      : undefined,
-  };
+  const scope = useScopeParams();
+  return useQuery({
+    queryKey: ["nodes", "supervision", scope],
+    queryFn: () => api.nodes.supervision(scope),
+    refetchInterval: useInterval(REFRESH.OPERATIONAL),
+  });
 }
 
 export function useCoverageTrend({ days = 30 } = {}) {

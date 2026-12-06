@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import AvailabilityRanking from "../components/domain/AvailabilityRanking";
 import NetworkVitals from "../components/domain/NetworkVitals";
@@ -7,12 +7,23 @@ import { FleetStatesChart } from "../components/domain/FleetInsights";
 import Panel from "../components/ui/Panel";
 import Stat from "../components/ui/Stat";
 import { LineChart } from "../components/charts";
+import KpiCatalogTiles from "../components/domain/KpiCatalogTiles";
+import { PERMISSIONS } from "../lib/permissions";
+import { usePermission } from "../hooks/useSession";
 import { Meter } from "../components/ui/Stat";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary } from "../components/ui/States";
 import { useWindowStore, windowLabel } from "../store/ui";
-import { METRIC_TYPES, metricMeta, thresholdColor } from "../lib/vocabulary";
-import { bandwidth, dateTime, decimal, duration, num, pct, smartTime } from "../lib/format";
+import {
+  LINK_CLASS_LABEL,
+  PERFORMANCE_METRICS,
+  metricMeta,
+  thresholdColor,
+  thresholdLine,
+  thresholdText,
+} from "../lib/vocabulary";
+import { pluralS, bandwidth, dateTime, decimal, duration, num, pct, smartTime } from "../lib/format";
+import DegradedLinks from "../components/domain/DegradedLinks";
 import {
   useNetworkKpi,
   useNetworkRanking,
@@ -35,21 +46,111 @@ import {
  * mauvaise disponibilité en tête, plus gros débit en tête.
  */
 
+/**
+ * Valeurs de la période précédente, décalées sur les instants de la courbe.
+ * Un instant sans mesure proche reste vide : rien n'est interpolé.
+ */
+function alignPrevious(points, previous, spanS) {
+  if (!spanS) return [];
+  return alignSeries(points, previous, spanS);
+}
+
+/** Valeurs d'une autre série, décalées de `shiftS`, sur les instants de `points`. */
+function alignSeries(points, previous, shiftS) {
+  if (!points.length) return [];
+  const shifted = previous.map((point) => [Date.parse(point.time) + shiftS * 1000, point.value]);
+  const times = points.map((point) => Date.parse(point.time));
+  const steps = times.slice(1).map((time, index) => time - times[index]).sort((a, b) => a - b);
+  const tolerance = Math.max(60_000, (steps[Math.floor(steps.length / 2)] ?? 0) * 0.75);
+  let cursor = 0;
+  return times.map((time) => {
+    while (
+      cursor + 1 < shifted.length &&
+      Math.abs(shifted[cursor + 1][0] - time) <= Math.abs(shifted[cursor][0] - time)
+    ) {
+      cursor += 1;
+    }
+    const near = shifted[cursor];
+    return near && Math.abs(near[0] - time) <= tolerance ? near[1] : null;
+  });
+}
+
+const COMPANION = {
+  bandwidth_in_mbps: "bandwidth_out_mbps",
+  bandwidth_out_mbps: "bandwidth_in_mbps",
+  latency_ms: "jitter_ms",
+  jitter_ms: "latency_ms",
+};
+
+// Graphique vide : « pas publiée » et « historique en construction » ne
+// demandent pas la même action (AM-36, INC-06).
+const HISTORY_MESSAGES = {
+  not_published: {
+    title: "Mesure non publiée",
+    hint: "Aucun outil branché ne publie cette mesure pour ce périmètre. Vérifier l'écran Collecte.",
+  },
+  building: {
+    title: "Historique en construction",
+    hint: "La mesure est publiée, mais les outils n'en ont pas encore d'historique sur cette période. Il se remplit à chaque cycle de collecte.",
+  },
+  source_error: {
+    title: "Historique indisponible",
+    hint: "Les outils sources n'ont pas répondu. Réessayer plus tard, ou vérifier l'écran Collecte.",
+  },
+};
+
 export default function PerformancePage() {
   // Périmètre (localité, organisation, type) et période : barre unique
   // (AM-30, INC-28). La page n'a plus de « Périmètre » propre — une liste
   // plate de tous les sites — ni de second sélecteur de période.
   const hours = useWindowStore((s) => s.hours);
-  // INC-27 : par défaut la même mesure que l'indicateur du haut.
-  const [metric, setMetric] = useState("availability_pct");
+  const canCatalog = usePermission(PERMISSIONS.VIEW_KPI_CATALOG);
+  // INC-27 : la mesure vient de l'adresse (« ?mesure=latency_ms ») quand on
+  // arrive d'une tuile ; sinon Disponibilité, l'indicateur du haut de page.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("mesure");
+  const metric = PERFORMANCE_METRICS.includes(asked) ? asked : "availability_pct";
+  const setMetric = (type) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set("mesure", type);
+        return next;
+      },
+      { replace: true },
+    );
+  // Graphique MULTI-SÉRIES (AM-13) : la mesure compagne de même unité —
+  // débit entrant avec sortant, latence avec gigue.
+  const companion = COMPANION[metric];
+  const [overlay, setOverlay] = useState(true);
 
   const nodeStates = useNodeStates();
   const network = useNetworkKpi();
   const series = useNetworkSeries({ metricType: metric, hours, sample: 15 });
   const top = useNetworkRanking({ metricType: metric, hours, sample: 15 });
 
+  // AM-18 : lue seulement sur demande — elle double les appels aux outils.
+  const [compare, setCompare] = useState(false);
+  const before = useNetworkSeries({
+    metricType: metric, hours, sample: 15, previous: true, enabled: compare,
+  });
+  const second = useNetworkSeries({
+    metricType: companion ?? metric, hours, sample: 15, enabled: Boolean(companion && overlay),
+  });
+
   const meta = metricMeta(metric);
   const points = series.data?.points ?? [];
+  const beforeValues = compare
+    ? alignPrevious(points, before.data?.points ?? [], before.data?.span_s)
+    : null;
+  const hasBefore = beforeValues?.some((value) => value !== null);
+  const companionMeta = companion ? metricMeta(companion) : null;
+  // Mesure compagne alignée sur les instants de la courbe principale.
+  const secondValues =
+    companion && overlay ? alignSeries(points, second.data?.points ?? [], 0) : null;
+  const hasSecond = secondValues?.some((value) => value !== null);
+  const history = series.data?.history_status;
+  const emptyInfo = HISTORY_MESSAGES[history] ?? HISTORY_MESSAGES.building;
 
   const formatValue = (value) =>
     metric.startsWith("bandwidth")
@@ -67,6 +168,7 @@ export default function PerformancePage() {
           réellement collectées, la rangée ne doit pas rester à moitié vide. */}
       <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
         <NetworkVitals
+          query={network}
           data={network.data}
           expectedNodes={nodeStates.data?.total}
           compact
@@ -85,7 +187,7 @@ export default function PerformancePage() {
       <AvailabilityRanking />
 
       <div className="flex flex-wrap gap-1">
-        {METRIC_TYPES.map((type) => {
+        {PERFORMANCE_METRICS.map((type) => {
           const info = metricMeta(type);
           const active = type === metric;
           return (
@@ -99,6 +201,8 @@ export default function PerformancePage() {
                 color: active ? "var(--accent-ink)" : undefined,
               }}
               onClick={() => setMetric(type)}
+              aria-pressed={active}
+              title={info.derived ? `Calculée par le NOC : ${info.derived}` : undefined}
             >
               {info.label}
             </button>
@@ -106,13 +210,37 @@ export default function PerformancePage() {
         })}
       </div>
 
+      {canCatalog && (
+        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
+          <KpiCatalogTiles ids={["KPI-19", "KPI-21", "KPI-22", "KPI-23", "KPI-24"]} />
+        </div>
+      )}
+
       <div className="grid grid-cols-12 gap-2.5">
         <div className="col-span-12 xl:col-span-8 min-w-0">
-          <Panel
+          <Panel scope={{ period: "window" }}
             title={meta.label}
+            actions={
+              <span className="flex items-center gap-3 text-[12px]">
+                {companionMeta && (
+                  <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={overlay} onChange={(event) => setOverlay(event.target.checked)} />
+                    {companionMeta.label}
+                  </label>
+                )}
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={compare}
+                    onChange={(event) => setCompare(event.target.checked)}
+                  />
+                  Période précédente
+                </label>
+              </span>
+            }
             subtitle={
               series.data
-                ? `moyenne sur ${series.data.contributing_nodes} équipement(s) mesuré(s)${points.length ? ` · ${hours <= 48 ? "données détaillées" : "moyennes horaires"}` : ""}`
+                ? `moyenne sur ${series.data.contributing_nodes} équipement${pluralS(series.data?.contributing_nodes)} mesuré${pluralS(series.data?.contributing_nodes)}${points.length ? ` · ${hours <= 48 ? "données détaillées" : "moyennes horaires"}` : ""}${thresholdText(metric) ? ` · seuil ${LINK_CLASS_LABEL.default} : ${thresholdText(metric)}` : ""}${meta.derived ? ` · calculée : ${meta.derived}` : ""}`
                 : undefined
             }
           >
@@ -121,15 +249,28 @@ export default function PerformancePage() {
               compact
               minHeight={280}
         empty={(data) => !data?.points?.length}
-              emptyMessage="Aucune mesure sur cette fenêtre"
-              emptyHint="Aucune mesure disponible pour ce périmètre sur cette période."
+              emptyMessage={emptyInfo.title}
+              emptyHint={emptyInfo.hint}
             >
+              {history === "partial" && (
+                <p className="text-[12px]" style={{ color: "var(--sev-medium)" }} role="status">
+                  Historique en construction : les mesures ne couvrent pas encore la moitié de la période.
+                </p>
+              )}
+              {compare && !before.isFetching && !hasBefore && (
+                <p className="text-[12px]" style={{ color: "var(--sev-medium)" }} role="status">
+                  {before.isError
+                    ? "Période précédente indisponible : la source n'a pas répondu."
+                    : "Aucune mesure sur la période précédente."}
+                </p>
+              )}
               <LineChart
+                zoomable
                 exportName={`performance-${metric}-${hours}h`}
                 height={280}
                 labels={points.map((point) => smartTime(point.time))}
                 yMax={meta.unit === "%" ? 100 : undefined}
-                targetLine={meta.target}
+                targetLine={thresholdLine(metric)}
                 valueFormatter={(value) =>
                   `${decimal(value, meta.digits)} ${meta.unit}`
                 }
@@ -142,6 +283,25 @@ export default function PerformancePage() {
                     color: meta.color,
                     fill: true,
                   },
+                  ...(hasSecond
+                    ? [
+                        {
+                          label: `${companionMeta.label} — moyenne`,
+                          data: secondValues,
+                          color: companionMeta.color,
+                        },
+                      ]
+                    : []),
+                  ...(hasBefore
+                    ? [
+                        {
+                          label: "Période précédente",
+                          data: beforeValues,
+                          color: "var(--ink-3)",
+                          dashed: true,
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </QueryBoundary>
@@ -205,7 +365,7 @@ export default function PerformancePage() {
                             className="num text-[12px]"
                             style={{
                               color:
-                                thresholdColor(metric, key(item)) ??
+                                thresholdColor(metric, key(item), item.link_class) ??
                                 "var(--ink)",
                             }}
                           >
@@ -217,7 +377,10 @@ export default function PerformancePage() {
                             className="text-[12px] flex-1 truncate"
                             style={{ color: "var(--ink-3)" }}
                           >
-                            {item.locality}
+                            {item.site ?? item.locality}
+                            {item.link_class && item.link_class !== "default"
+                              ? ` · ${LINK_CLASS_LABEL[item.link_class]}`
+                              : ""}
                             {meta.higherIsBetter !== true && item.p95_value != null
                               ? ` · moy. ${formatValue(item.avg_value)}`
                               : ""}{" "}
@@ -231,7 +394,7 @@ export default function PerformancePage() {
                               max={max}
                               height={3}
                               color={
-                                thresholdColor(metric, key(item)) ??
+                                thresholdColor(metric, key(item), item.link_class) ??
                                 "var(--accent)"
                               }
                             />
@@ -246,6 +409,8 @@ export default function PerformancePage() {
           </Panel>
         </div>
       </div>
+
+      <DegradedLinks />
 
       <FleetStatesChart height={200} />
     </div>
@@ -270,6 +435,7 @@ function agencyIncoherent(agency) {
 
 function LinksAndAgency({ data }) {
   const links = data?.links;
+  const usage = data?.capacity_usage;
   const agency = data?.agency_availability;
   if (!links && !agency) return null;
   return (
@@ -280,13 +446,13 @@ function LinksAndAgency({ data }) {
             title="Liens et interfaces"
             scope={{ period: "live" }}
             sources="links"
-            subtitle={`état réel des interfaces · ${num(links.nodes)} équipement(s) mesuré(s)${
+            subtitle={`état réel des interfaces · ${num(links.nodes)} équipement${pluralS(links.nodes)} mesuré${pluralS(links.nodes)}${
               links.unmeasured_nodes
-                ? ` · ${num(links.unmeasured_nodes)} non mesuré(s), exclus (non supervisés ou NetXMS sans réponse)`
+                ? ` · ${num(links.unmeasured_nodes)} non mesuré${pluralS(links.unmeasured_nodes)}, exclus (non supervisés ou NetXMS sans réponse)`
                 : ""
             }`}
           >
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
               <Stat
                 compact
                 label="Liens surveillés actifs"
@@ -325,17 +491,31 @@ function LinksAndAgency({ data }) {
                 value={links.nodes ? bandwidth(links.capacity_bps / 1e6) : "Non mesuré"}
                 hint="débit nominal des interfaces en service — pas le débit utilisé"
               />
+              {/* INC-08 : capacité UTILISÉE, à part — calculée seulement là où
+                  le débit (Zabbix, Centreon) et la capacité (NetXMS) d'un
+                  même équipement sont connus, jamais extrapolée au parc. */}
+              <Stat
+                compact
+                label="Capacité utilisée"
+                value={usage ? bandwidth(usage.used_bps / 1e6) : "Non mesuré"}
+                color={usage ? thresholdColor("bandwidth_util_pct", usage.utilisation_pct) ?? undefined : "var(--ink-3)"}
+                hint={
+                  usage
+                    ? `${pct(usage.utilisation_pct, 1)} de ${bandwidth(usage.capacity_bps / 1e6)} · ${num(usage.nodes)} équip. dont débit et capacité sont connus`
+                    : "aucun équipement dont le débit et la capacité sont tous deux mesurés"
+                }
+              />
             </div>
           </Panel>
         </div>
       )}
       {agency && (
         <div className={`col-span-12 ${links ? "lg:col-span-5" : ""}`}>
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Indicateurs NetXMS (calcul de l'agence)"
             // INC-42 : ce n'est PAS la disponibilité officielle du NOC ; ce
             // sont les attributs calculés dans NetXMS, relayés tels quels.
-            subtitle={`attributs NetXMS, non recalculés par le NOC · ${num(agency.nodes)} équipement(s)${
+            subtitle={`attributs NetXMS, non recalculés par le NOC · ${num(agency.nodes)} équipement${pluralS(agency.nodes)}${
               agency.computed_at ? ` · calcul du ${dateTime(agency.computed_at)}` : ""
             }`}
           >
@@ -352,7 +532,6 @@ function LinksAndAgency({ data }) {
               <Stat
                 compact
                 label="Disponibilité NetXMS"
-                help="Disponibilité calculée par l'agence dans NetXMS (attribut perAvailability), moyenne simple des équipements qui la portent. Indicateur de contrôle : la disponibilité officielle du NOC est celle du journal historique, pondérée par le temps supervisé."
                 value={pct(agency.avg_pct, 2)}
                 color={thresholdColor("availability_pct", agency.avg_pct) ?? undefined}
               />

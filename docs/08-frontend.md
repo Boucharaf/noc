@@ -29,13 +29,14 @@ conteneur `frontend`, lui-même derrière la passerelle `nginx`.
 | `hooks/useRealtime.js` | WebSocket : authentification, chien de garde, reconnexion |
 | `hooks/useSession.js` | Restauration et maintien de la session |
 | `store/auth.js` | Jeton (en mémoire) et utilisateur courant |
-| `store/ui.js` | Thème, rafraîchissement automatique (réglé dans « Mon compte »), période sélectionnée |
+| `store/ui.js` | Thème, rafraîchissement automatique (réglé dans « Mon compte »), période globale (`useWindowStore` : 6 h à 12 mois) et mois consulté |
+| `store/scope.js` | Périmètre global : région, province, site, organisation, type, recherche ; dernier périmètre de chaque utilisateur (`rememberScope`, `restoreLastScope`) |
 | `lib/permissions.js` | Rôles, libellés, permissions d'affichage, écran d'accueil par rôle |
-| `lib/vocabulary.js` | Libellés et couleurs : gravités, états, outils, statuts |
+| `lib/vocabulary.js` | Libellés et couleurs : gravités, états, outils, statuts ; mesures (`METRICS`, onglets `PERFORMANCE_METRICS`) ; seuils de repli (`THRESHOLDS`, `METRIC_BANDS`, remplacés par ceux du backend) ; couleur d'une zone (`zoneMeta`) ; classe de liaison (`linkClassOf`) |
 | `lib/format.js` | Formatage des nombres, dates, durées |
-| `components/layout/` | Coque : barre latérale, bandeau d'état, ticker d'alertes |
-| `components/ui/` | Briques génériques : panneaux, tableaux, modales, badges, états de chargement |
-| `components/domain/` | Briques métier : tableaux et fiches d'alerte (`AlertDrawer`) et d'incident iTop (`ItopIncidentDrawer`), carte, indicateurs réseau, indicateurs d'incidents (`IncidentInsights`), incidents à risque (`SlaAtRisk`), fiche technique d'un équipement (`SourceFacts`) |
+| `components/layout/` | Coque : barre latérale, bandeau d'état, ticker d'alertes, **barre de filtres unique** (`ScopeBar`) et son sélecteur de site avec recherche (`SitePicker`) |
+| `components/ui/` | Briques génériques : panneaux, tableaux, modales, badges, états de chargement, pastille « périmètre · période » d'un bloc (`ScopePill`, via `<Panel scope={…}>`) |
+| `components/domain/` | Briques métier : tableaux et fiches d'alerte (`AlertDrawer`) et d'incident iTop (`ItopIncidentDrawer`), carte (`TerritoryMap`) et regroupement de ses points (`MapClusters`), indicateurs réseau (`NetworkVitals`), liens dégradés (`DegradedLinks`), indicateurs d'incidents (`IncidentInsights`), incidents à risque (`SlaAtRisk`), fiche technique d'un équipement (`SourceFacts`) |
 | `pages/` | Un fichier par écran |
 
 ## Les écrans
@@ -51,13 +52,13 @@ conteneur `frontend`, lui-même derrière la passerelle `nginx`.
 | `/alertes` | `AlertsPage.jsx` — alertes des outils de supervision | tous |
 | `/territoire` | `TerritoryPage.jsx` — carte, région → province → site → nœud (`/carte` y redirige) | tous |
 | `/equipements`, `/equipements/:id` | `NodesPage.jsx`, `NodeDetailPage.jsx` | tous |
-| `/performance` | `PerformancePage.jsx` — courbes, liens et interfaces, disponibilité calculée par l'agence | tous |
+| `/performance` | `PerformancePage.jsx` — courbes multi-séries, classement p95, liens et interfaces, liens dégradés, disponibilité calculée par l'agence ; `?mesure=latency_ms` ouvre l'écran sur une mesure | tous |
 | `/sla` | `SlaPage.jsx` — respect des SLA, incidents à risque, contrat iTop | tous |
 | `/integrations` | `IntegrationsPage.jsx` — santé de la collecte, disponibilité des outils sur 30 jours, fusion, équipements vus par un seul outil, alertes sans équipement | directeur, chef NOC, technicien |
 | `/maintenances` | `MaintenancePage.jsx` | tous (changements iTop et maintenances Zabbix, lecture seule) |
 | `/rapports` | `ReportsPage.jsx` — rapports mensuel et hebdomadaire, rapports figés | directeur, chef NOC |
 | `/utilisateurs` | `UsersPage.jsx` | chef NOC |
-| `/audit` | `AuditPage.jsx` — journal d'audit, lecture seule | directeur, chef NOC |
+| `/audit` | `AuditPage.jsx` — journal d'audit, lecture seule | chef NOC |
 | `/compte` | `AccountPage.jsx` | tous |
 | `/mur` | `WallboardPage.jsx` | tous (plein écran, sans menu) |
 
@@ -67,6 +68,43 @@ le vrai contrôle est fait par le backend (chapitre 5).
 Aucun écran ne propose de geste de traitement (acquitter, affecter,
 résoudre, signaler une panne) : ces gestes se font dans l'outil source ou
 dans iTop, et les écrans en montrent le résultat.
+
+## Périmètre et période : la barre de filtres
+
+`ScopeBar` (sous l'en-tête des écrans de `SCOPED_ROUTES`, `AppShell.jsx`) est
+le **seul** endroit où l'on choisit un périmètre ou une période. Elle écrit
+dans `store/scope.js` et `store/ui.js` ; chaque requête lit ces stores
+(`useScopeParams`, `useWindowStore`). Un nouvel écran ne doit pas créer son
+propre filtre : il lit ces deux stores.
+
+- **Cascade** garantie par le store : `setRegion` efface province et site,
+  `setProvince` efface le site.
+- **Site** : `SitePicker`, désactivé sans province ; la recherche (sans accents
+  ni casse, `lib/locality.js` `localityKey`) porte sur tout le parc et range
+  les résultats par région ; un choix hors de la province courante appelle
+  `setPath` (région, province, site d'un coup).
+- **Mémorisation** : le périmètre suit l'onglet (`sessionStorage`), la période
+  aussi. `LoginPage` remet tout à zéro à chaque connexion ; le dernier
+  périmètre de l'utilisateur (`localStorage`, clé `noc-last-scope:<login>`)
+  n'est rétabli que par le bouton « Reprendre ». L'ancienne clé `noc-scope`
+  (mémorisation par poste) est effacée au chargement.
+- **Pastille de bloc** : `<Panel scope={{ period: "window" }}>` (période de la
+  barre), `"live"` (instantané), une durée fixe en texte, ou
+  `{ place: "cet équipement" }` pour un bloc qui ne porte pas sur le
+  périmètre. `territorial: true` signale un bloc qui ignore organisation et type.
+- **Badges du menu** (`SideNav.jsx`) : « périmètre / réseau » dès qu'un filtre
+  est actif, organisation, type et recherche compris.
+
+## Seuils et couleurs
+
+Le frontend ne décide d'aucun seuil : `api/noc.js` (`withThresholds`) applique
+à chaque `/overview` les seuils publiés par le backend — disponibilité
+(`thresholds`) et performance par classe de liaison (`metric_thresholds`). Les
+valeurs de `lib/vocabulary.js` ne servent qu'avant la première réponse.
+`thresholdColor(mesure, valeur, classe)` et `thresholdText(mesure, classe)`
+sont les seules fonctions à utiliser ; la classe d'un équipement se lit sur
+son rôle (`linkClassOf(node.role)`). Pour la carte et la fiche site, la
+couleur d'une zone vient de `zoneMeta` — jamais des tickets iTop (chapitre 11).
 
 ## Comment un écran obtient ses données
 
@@ -161,7 +199,22 @@ Autres commandes : `npm run build` (construction), `npm run lint` (qualité).
 
 1. Créer `src/pages/MonEcran.jsx`, en s'appuyant sur les briques de
    `components/ui/` (`Panel`, `QueryBoundary` pour les états chargement / erreur /
-   vide, `DataTable`…).
+   vide, `DataTable`…). Règles à tenir :
+   - jamais « — » ni case vide : une valeur absente prend un libellé de `MISSING`
+     (`lib/format.js`), et un message vide dit la cause et l'action (`emptyHint`) ;
+   - une tuile passe sa requête (`<Stat query={q} …>`) pour afficher un squelette au
+     chargement plutôt qu'un faux « Non évaluable » ;
+   - un graphique réserve sa hauteur (`minHeight` du `QueryBoundary`) ;
+   - une aide passe par `HelpTip` (bouton), jamais par un simple `title`. Sa fiche
+     (définition, calcul, source, période) est dans `lib/glossary.js`, retrouvée par le
+     libellé de la tuile : ajouter un indicateur = ajouter une entrée, pas un texte dans
+     l'écran. `help` sur une tuile ne sert qu'à une précision propre à l'écran (remarque).
+     La tuile fournit la période réelle (`period`, sinon lue dans son pied) et l'heure de
+     mise à jour (`updatedAt`, sinon tirée de sa `query` par `lib/queryMeta.js`) ;
+   - un terme technique dans un texte ou un en-tête : `<Term name="MTTR" />` (pas dans
+     un en-tête triable, qui est déjà un bouton) ;
+   - un élément cliquable est un `button` ou un lien ; une ligne de tableau cliquable
+     prend `tabIndex={0}` et `onKeyDown={rowKeyHandler(…)}` (`lib/a11y.js`).
 2. Si une nouvelle donnée est nécessaire : route backend → fonction dans
    `api/noc.js` → hook dans `hooks/queries.js` avec la bonne cadence.
 3. Déclarer la route dans `App.jsx`, avec une `Guard` si l'écran est réservé.

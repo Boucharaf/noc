@@ -6,9 +6,12 @@ import Stat, { Meter } from "../components/ui/Stat";
 import { Donut, LineChart } from "../components/charts";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary } from "../components/ui/States";
+import HelpTip from "../components/ui/HelpTip";
+import { glossaryEntry } from "../lib/glossary";
+import { updatedAtOf } from "../lib/queryMeta";
 import { Pagination } from "../components/ui/Table";
 import { ToolStateBadge } from "../components/ui/Badge";
-import { ageFrom, dateTime, num, pct } from "../lib/format";
+import { pluralS, ageFrom, dateTime, num, pct, MISSING } from "../lib/format";
 import { toolLabel } from "../lib/vocabulary";
 import {
   useCoverage,
@@ -44,10 +47,8 @@ export default function IntegrationsPage() {
   const merge = useMergeReport();
 
   const trendPoints = trend.data ?? [];
-  const toolsHealthy = (interop.data?.tools ?? []).filter(
-    (tool) => tool.reachable && !tool.stale,
-  ).length;
-  const toolsTotal = interop.data?.tools?.length ?? 0;
+  const toolsHealthy = interop.data?.tools_healthy;
+  const toolsTotal = interop.data?.tools_total;
   const staleStreams = Object.entries(interop.data?.source_data ?? {}).flatMap(
     ([tool, streams]) =>
       Object.entries(streams)
@@ -69,12 +70,9 @@ export default function IntegrationsPage() {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
         <Stat
-          label="Outils actifs"
-          value={
-            interop.data
-              ? `${toolsHealthy}/${toolsTotal}`
-              : "—"
-          }
+          label="Sources opérationnelles"
+          query={interop}
+          value={toolsTotal ? `${toolsHealthy}/${toolsTotal}` : "Aucun outil configuré"}
           color={
             toolsTotal > 0 && toolsHealthy === 0
               ? "var(--sev-critical)"
@@ -85,18 +83,19 @@ export default function IntegrationsPage() {
         />
         <Stat
           label="Intervalle de collecte"
+          query={interop}
           value={
             interop.data?.collector?.interval_s
               ? `${Math.round(interop.data.collector.interval_s / 60)} min`
-              : "—"
+              : "Collecteur muet"
           }
+          hint={interop.data && !interop.data.collector?.interval_s ? "aucun cycle de collecte publié" : undefined}
         />
         <Stat
           label="Plateforme"
+          query={health}
           value={
-            !health.data
-              ? "—"
-              : health.data.status === "ok"
+            health.data?.status === "ok"
                 ? "opérationnelle"
                 : "perturbée"
           }
@@ -104,15 +103,17 @@ export default function IntegrationsPage() {
         />
         <Stat
           label="Équipements connus"
-          value={num(nodeStates.data?.total, "—")}
+          query={nodeStates}
+          value={num(nodeStates.data?.total, MISSING.noData)}
           to="/equipements"
         />
         <Stat
           label="État inconnu"
+          query={nodeStates}
           value={num((nodeStates.data?.unknown ?? 0) + (nodeStates.data?.silent ?? 0))}
           color={nodeStates.data?.unknown ? "var(--sev-medium)" : "var(--state-up)"}
           to="/equipements?state=unknown"
-          hint="aucune mesure depuis 6 h"
+          hint="aucune mesure récente"
         />
       </div>
 
@@ -120,7 +121,8 @@ export default function IntegrationsPage() {
         <QueryBoundary
           query={toolsHistory}
           empty={(data) => !data?.tools?.length}
-          emptyMessage="Pas encore d'historique"
+          emptyMessage="Historique en construction"
+          emptyHint="Le journal des collectes se remplit à chaque cycle ; revenez après le premier cycle complet."
           compact
         >
           <table className="w-full text-[12.5px]">
@@ -145,7 +147,7 @@ export default function IntegrationsPage() {
                     <td className="pl-4" title={last?.error ?? undefined}>
                       {last
                         ? `${dateTime(last.started_at)} · ${last.ended_at ? `${num(Math.round(last.minutes))} min` : "en cours"}${last.state === "partial" ? " · partielle" : ""}`
-                        : "—"}
+                        : "Aucune interruption"}
                     </td>
                   </tr>
                 );
@@ -167,13 +169,14 @@ export default function IntegrationsPage() {
                 <tr>
                   <th style={{ width: 140 }}>Outil</th>
                   <th style={{ width: 130 }}>État</th>
-                  <th style={{ width: 150 }}>Dernière collecte</th>
+                  <th style={{ width: 150 }}>Dernière collecte réussie</th>
+                  <th style={{ width: 110 }}>Âge de la donnée</th>
                   <th style={{ textAlign: "right", width: 90 }}>Équipements</th>
                   <th style={{ textAlign: "right", width: 105 }}>Alertes techniques</th>
                   <th style={{ textAlign: "right", width: 90 }}>Tickets ITSM</th>
                   <th style={{ textAlign: "right", width: 90 }}>Métriques</th>
-                  <th style={{ textAlign: "right", width: 110 }}>Inc. ce mois</th>
-                  <th className="wrap">Détail</th>
+                  <th className="wrap">Dernière erreur connue</th>
+                  <th className="wrap">KPI impactés</th>
                 </tr>
               </thead>
               <tbody>
@@ -183,37 +186,52 @@ export default function IntegrationsPage() {
                     <td>
                       <ToolStateBadge state={tool.state} />
                     </td>
-                    <td className="num" title={dateTime(tool.last_run_at)}>
-                      {tool.last_run_at ? (
-                        <span
-                          style={{
-                            color:
-                              tool.state === "ok" ? "var(--ink-2)" : "var(--sev-medium)",
-                          }}
-                        >
-                          il y a {ageFrom(tool.last_run_at)}
-                        </span>
-                      ) : (
-                        <span style={{ color: "var(--ink-3)" }}>jamais</span>
-                      )}
+                    <td className="num" title={tool.last_run_at ? `dernier essai : ${dateTime(tool.last_run_at)}` : undefined}>
+                      {tool.last_success_at ? dateTime(tool.last_success_at) : "jamais"}
+                    </td>
+                    <td
+                      className="num"
+                      style={{
+                        color: { late: "var(--sev-medium)", expired: "var(--sev-critical)" }[tool.freshness] ?? "var(--ink-2)",
+                      }}
+                    >
+                      {tool.last_success_at ? ageFrom(tool.last_success_at) : "Jamais collecté"}
                     </td>
                     <td className="num" style={{ textAlign: "right" }}>
-                      {num(tool.nb_nodes, "—")}
+                      {num(tool.nb_nodes, MISSING.noData)}
                     </td>
                     <td className="num" style={{ textAlign: "right" }}>
-                      {num(tool.nb_technical_alerts, "—")}
+                      {num(tool.nb_technical_alerts, MISSING.noData)}
                     </td>
                     <td className="num" style={{ textAlign: "right" }}>
-                      {num(tool.nb_itsm_tickets, "—")}
+                      {num(tool.nb_itsm_tickets, MISSING.noData)}
                     </td>
                     <td className="num" style={{ textAlign: "right" }}>
-                      {num(tool.nb_metrics, "—")}
-                    </td>
-                    <td className="num" style={{ textAlign: "right", color: "var(--ink-2)" }}>
-                      {num(tool.incidents_this_month, "0")}
+                      {num(tool.nb_metrics, MISSING.noData)}
                     </td>
                     <td className="wrap" style={{ color: "var(--ink-3)", fontSize: 12 }}>
-                      {tool.detail}
+                      {tool.not_configured ? (
+                        tool.detail
+                      ) : tool.last_error ? (
+                        <>
+                          {tool.last_error_at && (
+                            <span className="num">{dateTime(tool.last_error_at)} — </span>
+                          )}
+                          {tool.last_error}
+                          {!tool.failing && " (rétablie depuis)"}
+                        </>
+                      ) : (
+                        "aucune"
+                      )}
+                    </td>
+                    <td
+                      className="wrap"
+                      style={{
+                        color: tool.failing ? "var(--sev-medium)" : "var(--ink-3)",
+                        fontSize: 12,
+                      }}
+                    >
+                      {tool.failing ? tool.kpis.join(", ") : "aucun"}
                     </td>
                   </tr>
                 ))}
@@ -231,10 +249,10 @@ export default function IntegrationsPage() {
           {(data) => (
             <div className="space-y-2 text-[12px]">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <Row label="Équipements fusionnés" value={num(data.duplicates_resolved, "0")} />
-                <Row label="Identités confirmées" value={num(data.matched_by_verified_identity, "0")} />
-                <Row label="Correspondances ambiguës" value={num(data.ambiguous_total, "0")} />
-                <Row label="Conflits d'état" value={num(data.state_conflicts?.length, "0")} />
+                <Row updatedAt={updatedAtOf(merge)} label="Équipements fusionnés" value={num(data.duplicates_resolved, "0")} />
+                <Row updatedAt={updatedAtOf(merge)} label="Identités confirmées" value={num(data.matched_by_verified_identity, "0")} />
+                <Row updatedAt={updatedAtOf(merge)} label="Correspondances ambiguës" value={num(data.ambiguous_total, "0")} />
+                <Row updatedAt={updatedAtOf(merge)} label="Conflits d'état" value={num(data.state_conflicts?.length, "0")} />
               </div>
               {!!data.ambiguities?.length && (
                 <ul className="space-y-1 border-t pt-2" style={{ borderColor: "var(--border)" }}>
@@ -287,7 +305,7 @@ export default function IntegrationsPage() {
               {(data) => (
                 <>
                   <p className="px-3 pt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
-                    {num(data.single_source_total ?? data.single_source_nodes.length)} équipement(s)
+                    {num(data.single_source_total ?? data.single_source_nodes.length)} équipement{pluralS(data.single_source_total ?? data.single_source_nodes.length)}
                     {data.single_source_total > data.single_source_nodes.length &&
                       ` — les ${data.single_source_nodes.length} premiers`}
                   </p>
@@ -329,7 +347,7 @@ export default function IntegrationsPage() {
               {(data) => (
                 <>
                   <p className="px-3 pt-2 text-[12px]" style={{ color: "var(--sev-medium)" }}>
-                    {num(data.orphan_alerts)} alerte(s) ou ticket(s) non rattaché(s)
+                    {num(data.orphan_alerts)} alerte{pluralS(data.orphan_alerts)} ou ticket{pluralS(data.orphan_alerts)} non rattaché{pluralS(data.orphan_alerts)}
                     {data.orphan_samples?.length < data.orphan_alerts &&
                       ` — les ${data.orphan_samples.length} premiers`}
                   </p>
@@ -380,6 +398,7 @@ export default function IntegrationsPage() {
                     />
                     <div className="flex-1 text-[12px] space-y-1">
                       <Row label="Parc total" value={num(data.total_assets)} />
+                      <Row label="En maintenance (hors taux)" value={num(data.maintenance_assets)} />
                       <Row
                         label="Supervisés"
                         value={num(data.monitored_assets)}
@@ -390,7 +409,7 @@ export default function IntegrationsPage() {
                         value={num(data.unmonitored_assets)}
                         color="var(--sev-high)"
                       />
-                      <Row label="Arrêté au" value={data.as_of} />
+                      <Row label="Arrêté au" value={dateTime(data.as_of)} />
                       <Row label="Source" value={data.source} />
                     </div>
                   </div>
@@ -416,7 +435,9 @@ export default function IntegrationsPage() {
             <QueryBoundary
               query={trend}
               compact
-              emptyMessage="Aucun historique de couverture" minHeight={200}>
+              emptyMessage="Historique en construction"
+              emptyHint="Un point de couverture est enregistré chaque jour ; la courbe apparaît après deux jours."
+              minHeight={200}>
               <LineChart
                 height={200}
                 labels={trendPoints.map((point) => point.date)}
@@ -521,10 +542,14 @@ export default function IntegrationsPage() {
   );
 }
 
-function Row({ label, value, color }) {
+function Row({ label, value, color, updatedAt }) {
+  const entry = glossaryEntry(label);
   return (
     <div className="flex justify-between gap-2">
-      <span style={{ color: "var(--ink-2)" }}>{label}</span>
+      <span className="inline-flex items-center gap-1" style={{ color: "var(--ink-2)" }}>
+        {label}
+        {entry && <HelpTip entry={entry} label={label} size={11} updatedAt={updatedAt} />}
+      </span>
       <span className="num truncate" style={{ color: color ?? "var(--ink)" }}>
         {value}
       </span>

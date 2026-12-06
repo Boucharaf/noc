@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import DataTable from "../ui/Table";
 import { NodeStateBadge, StateDot } from "../ui/Badge";
 import { Meter } from "../ui/Stat";
-import { ageFrom, decimal, num, pct } from "../../lib/format";
+import { ageFrom, decimal, num, pct, MISSING } from "../../lib/format";
 import { nodeTypeInfo, nodeTypeLabel, thresholdColor, toolLabel } from "../../lib/vocabulary";
 
 /**
@@ -22,7 +22,11 @@ import { nodeTypeInfo, nodeTypeLabel, thresholdColor, toolLabel } from "../../li
  */
 function MetricCell({ value, metricType, formatter, showBar = false }) {
   if (value === null || value === undefined) {
-    return <span style={{ color: "var(--ink-3)" }}>—</span>;
+    return (
+      <span className="text-[12px]" style={{ color: "var(--ink-3)" }} title="Mesure non publiée par les outils pour cet équipement">
+        non collecté
+      </span>
+    );
   }
   const color = thresholdColor(metricType, value);
   return (
@@ -77,22 +81,46 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
       sortKey: compact ? undefined : "locality",
       render: (row) => (
         <span style={{ color: "var(--ink-2)" }} title={row.region ?? undefined}>
-          {row.locality || "—"}
+          {row.locality || MISSING.notProvided}
         </span>
       ),
     },
   ];
 
   if (!compact) {
+    // Type, rôle et modèle : trois champs distincts (INC-33, AM-32), normalisés
+    // par le collecteur (normalize.classify_type).
     columns.push({
       key: "type",
       header: "Type",
-      width: 92,
+      width: 120,
       render: (row) => (
-        <span style={{ color: "var(--ink-3)" }} title={nodeTypeInfo(row.node_type).model ?? undefined}>
-          {nodeTypeLabel(row.node_type) || "—"}
+        <span
+          style={{ color: "var(--ink-3)" }}
+          title={row.node_type_inferred ? "Déduit du nom de l'équipement, non déclaré dans un outil" : undefined}
+        >
+          {nodeTypeLabel(row.node_type) || MISSING.notProvided}
+          {row.node_type_inferred && " *"}
+          {row.role && (
+            <span className="block text-[12px]" style={{ color: "var(--ink-2)" }}>
+              {row.role}
+            </span>
+          )}
         </span>
       ),
+    });
+    columns.push({
+      key: "model",
+      header: "Modèle",
+      width: 120,
+      render: (row) => {
+        const model = row.model ?? nodeTypeInfo(row.node_type).model;
+        return (
+          <span className="truncate block" style={{ color: "var(--ink-3)" }} title={model ?? undefined}>
+            {model || MISSING.notProvided}
+          </span>
+        );
+      },
     });
     columns.push({
       key: "tools",
@@ -211,7 +239,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
           }}
           title={
             row.critical_incidents
-              ? `${row.critical_incidents} critique(s) parmi les incidents ouverts`
+              ? `${row.critical_incidents} critique${Number(row.critical_incidents) > 1 ? "s" : ""} parmi les incidents ouverts`
               : undefined
           }
         >
@@ -231,7 +259,10 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
       render: (row) => (
         <span
           style={{
-            color: row.last_seen_at && row.seen_recently ? "var(--ink-3)" : "var(--sev-medium)",
+            // KPI-17 : orange au-delà de 2 intervalles, rouge au-delà de 5.
+            color: {
+              fresh: "var(--ink-3)", late: "var(--sev-medium)", expired: "var(--sev-critical)",
+            }[row.freshness] ?? "var(--ink-3)",
           }}
           title={
             row.last_seen_at

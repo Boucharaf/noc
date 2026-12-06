@@ -1,7 +1,7 @@
 """Notifications : abonnements navigateur (Web Push) et chaîne courriel."""
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from app.schemas.notifications import (
     PushUnsubscribePayload,
     VapidPublicKeyResponse,
 )
-from app.services import notification_service, push_service
+from app.services import audit_service, notification_service, push_service
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -38,6 +38,7 @@ def get_vapid_public_key(_user: User = Depends(get_current_user)):
 
 @router.post("/subscribe", status_code=status.HTTP_204_NO_CONTENT)
 def subscribe(
+    request: Request,
     payload: PushSubscriptionPayload,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -45,10 +46,12 @@ def subscribe(
     push_service.save_subscription(
         db, user.id, payload.endpoint, payload.keys.p256dh, payload.keys.auth
     )
+    audit_service.record(db, "notification.subscribed", actor=user, request=request)
 
 
 @router.delete("/subscribe", status_code=status.HTTP_204_NO_CONTENT)
 def unsubscribe(
+    request: Request,
     payload: PushUnsubscribePayload,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -56,6 +59,7 @@ def unsubscribe(
     # Limité aux abonnements du compte : sinon quiconque connaît l'endpoint
     # d'un collègue couperait ses notifications.
     push_service.remove_subscription(db, payload.endpoint, user.id)
+    audit_service.record(db, "notification.unsubscribed", actor=user, request=request)
 
 
 @router.get("/email/status")
@@ -66,8 +70,10 @@ def email_status(_admin: User = Depends(require_role("chef_noc"))):
 
 @router.post("/email/test")
 def send_test_email(
+    request: Request,
     payload: TestEmailPayload = Body(default_factory=TestEmailPayload),
     admin: User = Depends(require_role("chef_noc")),
+    db: Session = Depends(get_db),
 ):
     """Envoie un courriel de vérification.
 
@@ -90,4 +96,8 @@ def send_test_email(
         )
     except Exception as exc:  # noqa: BLE001 — le message SMTP est rendu tel quel
         raise HTTPException(502, f"Échec de l'envoi : {exc}") from exc
+    audit_service.record(
+        db, "notification.test_sent", actor=admin,
+        target=f"{len(recipients)} destinataire(s)", request=request,
+    )
     return {"sent_to": recipients}

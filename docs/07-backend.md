@@ -115,7 +115,7 @@ paramètres (objectifs SLA), ses comptes et son journal d'audit.
 | GET | `/report/archive` | directeur, chef NOC — rapports figés et leurs empreintes |
 | POST | `/report/archive` | directeur, chef NOC — fige un mois clos (`year`, `month`, `reason`) ; 409 si le mois n'est pas clos, sans données, ou déjà figé sans motif |
 | GET | `/report/archive/{id}/pdf\|json` | directeur, chef NOC — contenu figé ; 409 s'il ne correspond plus à son empreinte |
-| GET | `/audit?action=&user_id=&limit=&offset=` | directeur, chef NOC — journal d'audit, du plus récent au plus ancien |
+| GET | `/audit?action=&user_id=&limit=&offset=` | chef NOC — journal d'audit, du plus récent au plus ancien |
 
 ### Notifications, santé, temps réel
 

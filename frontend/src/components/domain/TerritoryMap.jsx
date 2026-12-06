@@ -2,17 +2,20 @@ import { useEffect, useMemo, useState } from "react";
 import { CircleMarker, GeoJSON, MapContainer, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { geoJSON, latLngBounds } from "leaflet";
 
-import { num, availabilityPct } from "../../lib/format";
-import { fleetColor, fleetLegend, nodeStateMeta } from "../../lib/vocabulary";
+import { pluralS, num, availabilityPct } from "../../lib/format";
+import MapClusters from "./MapClusters";
+import { nodeStateLegend, nodeStateMeta, zoneLegend, zoneMeta } from "../../lib/vocabulary";
 import { localityKey } from "../../lib/locality";
 
 /**
  * Carte du territoire.
  *
- * National : les 17 régions coloriées par disponibilité (choroplèthe), un
+ * National : les 17 régions coloriées selon leur ÉTAT (choroplèthe), un
  * clic descend dans la région. Plus bas : la région courante surlignée, et
  * un cercle par province, site ou équipement — placé au barycentre des
- * équipements situés, coloré par disponibilité, dimensionné par les alertes.
+ * équipements situés, coloré selon son état, dimensionné par les alertes.
+ * Les points proches sont regroupés (MapClusters), le groupe portant la
+ * couleur de son pire membre.
  *
  * Les positions viennent des sources (référentiel de l'agence) : un niveau
  * dont aucun équipement n'est situé n'apparaît pas sur la carte, et le
@@ -81,28 +84,32 @@ function TrackSize() {
 // proportionnels : on voit où et combien.
 const MAP_METRICS = [
   { value: "availability", label: "Parc en service" },
-  { value: "incidents", label: "Incidents iTop", field: "incidents", noun: "incident(s) iTop" },
-  { value: "alerts", label: "Alertes", field: "alerts", noun: "alerte(s) active(s)" },
-  { value: "down", label: "En panne", field: "down", noun: "équipement(s) en panne" },
+  { value: "incidents", label: "Incidents iTop", field: "incidents", noun: (n) => `incident${pluralS(n)} iTop` },
+  { value: "alerts", label: "Alertes", field: "alerts", noun: (n) => `alerte${pluralS(n)} active${pluralS(n)}` },
+  { value: "down", label: "Hors service", field: "down", noun: (n) => `équipement${pluralS(n)} hors service` },
 ];
+
+const LEVEL_NOUN = { province: "provinces", site: "sites" };
 
 const VOLUME_SCALE = ["#f6e3a1", "#f2b45c", "#e8833a", "#d9522b", "#b3261e"];
 
-/**
- * Couleur d'une zone en mode « Disponibilité » (INC-18) : le PIRE de la
- * disponibilité et de l'état des équipements. Une zone avec au moins un
- * équipement en panne ou une alerte critique est rouge, quelle que soit la
- * moyenne ; une zone sans équipement supervisé est grise (non supervisé).
- */
-function siteColor(row) {
-  if ((row.down ?? 0) > 0 || (row.alerts_critical ?? row.critical ?? 0) > 0) {
-    return "var(--sev-critical)";
-  }
-  return fleetColor(row.availability_pct);
+// Couleur d'un élément en mode « Parc en service » : la règle UNIQUE de
+// lib/vocabulary.js (zoneMeta) — pire état d'abord, jamais les tickets iTop.
+// Un équipement a son propre état.
+function stateColor(row) {
+  return row.state ? nodeStateMeta(row.state).color : zoneMeta(row).color;
 }
 
+// Gravité pour colorer un groupe par son pire membre (plus petit = plus grave).
+const NODE_RANK = { down: 0, degraded: 1, unknown: 2, silent: 2, inactive: 3, maintenance: 3, up: 4 };
+const ZONE_RANK = { "Panne en cours": 0, "Alerte critique en cours": 0, Critique: 0, Dégradé: 1, "Non supervisé": 2, Nominal: 3 };
+
+// Un VOLUME nul n'est pas un bon état : « 0 ticket iTop » ne prouve pas que
+// le site fonctionne (INC-18). Couleur neutre, pas verte.
+const ZERO_VOLUME = "#c3ccd5";
+
 function volumeColor(value, max) {
-  if (!value) return "#3f9f6b";
+  if (!value) return ZERO_VOLUME;
   const ratio = Math.min(1, value / Math.max(1, max));
   return VOLUME_SCALE[Math.min(VOLUME_SCALE.length - 1, Math.floor(ratio * VOLUME_SCALE.length))];
 }
@@ -122,8 +129,14 @@ export default function TerritoryMap({
   const metricMax = Math.max(1, ...(rows ?? []).map((row) => row[metricMeta.field] ?? 0));
   const fillFor = (row) =>
     metric === "availability"
-      ? siteColor(row)
+      ? stateColor(row)
       : volumeColor(row[metricMeta.field] ?? 0, metricMax);
+  const rankFor = (row) =>
+    level === "node"
+      ? NODE_RANK[row.state] ?? 2
+      : metric === "availability"
+        ? ZONE_RANK[zoneMeta(row).label] ?? 2
+        : -(row[metricMeta.field] ?? 0);
 
   const byRegion = useMemo(() => {
     const index = new Map();
@@ -154,6 +167,8 @@ export default function TerritoryMap({
     [level, rows],
   );
   const unplaced = level === "region" ? 0 : (rows?.length ?? 0) - points.length;
+  const sizeField = metricMeta.field ?? "alerts";
+  const sizeMax = Math.max(1, ...points.map((item) => item[sizeField] ?? 0));
 
   const bounds = useMemo(() => {
     if (points.length) {
@@ -207,9 +222,10 @@ export default function TerritoryMap({
                 layer.bindTooltip(
                   `<strong>${row?.name ?? feature.properties.nom}</strong><br/>` +
                     (row
-                      ? (metricMeta.field ? `<strong>${num(row[metricMeta.field])}</strong> ${metricMeta.noun}<br/>` : "") +
+                      ? `État : <strong>${zoneMeta(row).label}</strong><br/>` +
+                        (metricMeta.field ? `<strong>${num(row[metricMeta.field])}</strong> ${metricMeta.noun(row[metricMeta.field])}<br/>` : "") +
                         `Parc en service ${availabilityPct(row.availability_pct, 1)} · ${num(row.nodes)} équipements<br/>` +
-                        `${num(row.down)} en panne · ${num(row.incidents)} incident(s) iTop`
+                        `${num(row.down)} hors service · ${num(row.incidents)} incident${pluralS(row.incidents)} iTop`
                       : "Aucun équipement suivi"),
                   { sticky: true },
                 );
@@ -241,43 +257,50 @@ export default function TerritoryMap({
                     <div style={{ fontSize: 12 }}>
                       <strong>{row.name}</strong>
                       <br />
-                      {num(row[metricMeta.field])} {metricMeta.noun}
+                      {num(row[metricMeta.field])} {metricMeta.noun(row[metricMeta.field])}
                     </div>
                   </Tooltip>
                 </CircleMarker>
               ))}
-          {points.map((row) => {
-            const color = level === "node" ? nodeStateMeta(row.state).color : fillFor(row);
-            const sizeField = metricMeta.field ?? "alerts";
-            const share = (row[sizeField] ?? 0) / Math.max(1, ...points.map((item) => item[sizeField] ?? 0));
-            return (
-              <CircleMarker
-                key={row.key}
-                center={[Number(row.latitude), Number(row.longitude)]}
-                radius={level === "node" ? 7 : 7 + share * 12}
-                pathOptions={{ color, weight: 2, fillColor: color, fillOpacity: 0.7 }}
-                eventHandlers={{ click: () => onSelect?.(row) }}
-              >
-                <Tooltip direction="top" offset={[0, -4]}>
-                  <div style={{ fontSize: 12, lineHeight: 1.45 }}>
-                    <strong>{row.name}</strong>
-                    <br />
-                    {level === "node" ? (
-                      <>
-                        {nodeStateMeta(row.state).label} · {num(row.alerts)} alerte(s)
-                      </>
-                    ) : (
-                      <>
-                        Parc en service {availabilityPct(row.availability_pct, 1)} · {num(row.nodes)} équip.
-                        <br />
-                        {num(row.alerts)} alerte(s) · {num(row.incidents)} incident(s)
-                      </>
-                    )}
-                  </div>
-                </Tooltip>
-              </CircleMarker>
-            );
-          })}
+          <MapClusters
+            points={points}
+            noun={level === "node" ? "équipements" : LEVEL_NOUN[level] ?? "éléments"}
+            colorOf={(row) => (level === "node" ? nodeStateMeta(row.state).color : fillFor(row))}
+            rankOf={rankFor}
+            renderPoint={(row, position) => {
+              const color = level === "node" ? nodeStateMeta(row.state).color : fillFor(row);
+              const share = (row[sizeField] ?? 0) / sizeMax;
+              return (
+                <CircleMarker
+                  key={row.key}
+                  center={position}
+                  radius={level === "node" ? 7 : 7 + share * 12}
+                  pathOptions={{ color, weight: 2, fillColor: color, fillOpacity: 0.7 }}
+                  eventHandlers={{ click: () => onSelect?.(row) }}
+                >
+                  <Tooltip direction="top" offset={[0, -4]}>
+                    <div style={{ fontSize: 12, lineHeight: 1.45 }}>
+                      <strong>{row.name}</strong>
+                      <br />
+                      {level === "node" ? (
+                        <>
+                          {nodeStateMeta(row.state).label} · {num(row.alerts)} alerte{pluralS(row.alerts)}
+                        </>
+                      ) : (
+                        <>
+                          État : <strong>{zoneMeta(row).label}</strong>
+                          <br />
+                          Parc en service {availabilityPct(row.availability_pct, 1)} · {num(row.nodes)} équip.
+                          <br />
+                          {num(row.alerts)} alerte{pluralS(row.alerts)} · {num(row.incidents)} incident{pluralS(row.incidents)}
+                        </>
+                      )}
+                    </div>
+                  </Tooltip>
+                </CircleMarker>
+              );
+            }}
+          />
         </MapContainer>
       </div>
       <div
@@ -298,20 +321,15 @@ export default function TerritoryMap({
           </select>
         )}
         {metric === "availability" || level === "node"
-          ? fleetLegend().map(([color, label]) => (
+          ? (level === "node" ? nodeStateLegend() : zoneLegend()).map(([color, label]) => (
               <span key={label} className="flex items-center gap-1">
                 <span className="dot" style={{ background: color }} />
                 {label}
               </span>
-            )).concat(
-              <span key="unsupervised" className="flex items-center gap-1">
-                <span className="dot" style={{ background: fleetColor(null) }} />
-                non supervisé
-              </span>,
-            )
+            ))
           : (
               <span className="flex items-center gap-1">
-                <span className="dot" style={{ background: "#3f9f6b" }} /> aucun
+                <span className="dot" style={{ background: ZERO_VOLUME }} /> 0
                 {VOLUME_SCALE.map((color) => (
                   <span key={color} style={{ background: color, width: 14, height: 8, display: "inline-block" }} />
                 ))}
@@ -322,9 +340,9 @@ export default function TerritoryMap({
           <span className="ml-auto">
             {level === "region"
               ? metricMeta.field
-                ? `cercle = ${metricMeta.noun}`
+                ? `cercle = ${metricMeta.noun(2)}`
                 : "clic sur une région pour descendre"
-              : `taille = ${metricMeta.field ? metricMeta.noun : "alertes actives"}`}
+              : `taille = ${metricMeta.field ? metricMeta.noun(2) : "alertes actives"} · nombre = éléments regroupés`}
           </span>
         )}
         {unplaced > 0 && (

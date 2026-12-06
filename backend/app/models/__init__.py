@@ -28,6 +28,7 @@ from app.models.operations import (
     NotificationRetry,
     PushSubscription,
     ReportSnapshot,
+    TicketLink,
     SlaTarget,
     User,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "NotificationRetry",
     "PushSubscription",
     "ReportSnapshot",
+    "TicketLink",
     "SlaTarget",
     "User",
 ]

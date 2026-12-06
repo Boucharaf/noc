@@ -66,6 +66,9 @@ ALTER TABLE noc_user ADD COLUMN IF NOT EXISTS email TEXT;
 -- Mot de passe provisoire (compte créé ou réinitialisé par un tiers) : à changer
 -- avant toute autre action.
 ALTER TABLE noc_user ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+-- Compte Chef NOC créé par un tiers : identifiant ET mot de passe à changer à
+-- la première connexion (migration 0015).
+ALTER TABLE noc_user ADD COLUMN IF NOT EXISTS must_change_username BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE noc_user ADD COLUMN IF NOT EXISTS notify_email BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_noc_user_role ON noc_user(role) WHERE is_active;
@@ -156,6 +159,21 @@ CREATE TABLE IF NOT EXISTS ops_notification_retry (
 
 CREATE INDEX IF NOT EXISTS idx_ops_notification_retry_due
     ON ops_notification_retry(status, next_attempt_at);
+
+-- ---------------------------------------------------------------------
+-- Rattachement manuel ticket iTop -> équipement (AM-19)
+-- ---------------------------------------------------------------------
+-- Tickets sans CI exploitable : le lien saisi dans le NOC est appliqué à la
+-- lecture ; iTop n'est pas modifié. Pose et retrait journalisés.
+CREATE TABLE IF NOT EXISTS ops_ticket_link (
+    id          SERIAL PRIMARY KEY,
+    ticket_key  TEXT NOT NULL UNIQUE,
+    node_id     TEXT NOT NULL,
+    node_name   TEXT,
+    note        TEXT,
+    created_by  INTEGER REFERENCES noc_user(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- ---------------------------------------------------------------------
 -- Journal d'audit

@@ -6,7 +6,7 @@ import { Badge } from "../components/ui/Badge";
 import { FilterSelect, Toolbar } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
-import { dateTime, num } from "../lib/format";
+import { dateTime, num, MISSING } from "../lib/format";
 import { useAuditLog } from "../hooks/queries";
 
 /**
@@ -34,7 +34,7 @@ function describe(detail) {
     if (key === "fields") {
       if (value?.length) parts.push(`champs : ${value.join(", ")}`);
     } else if (value && typeof value === "object" && "from" in value) {
-      parts.push(`${key} : ${value.from ?? "—"} → ${value.to ?? "—"}`);
+      parts.push(`${key} : ${value.from ?? "(vide)"} → ${value.to ?? "(vide)"}`);
     } else {
       parts.push(`${key} : ${value}`);
     }
@@ -83,7 +83,7 @@ export default function AuditPage() {
       key: "target",
       header: "Cible",
       width: 160,
-      render: (entry) => entry.target ?? <span style={{ color: "var(--ink-3)" }}>—</span>,
+      render: (entry) => entry.target ?? <span style={{ color: "var(--ink-3)" }}>Sans objet</span>,
     },
     {
       key: "detail",
@@ -91,7 +91,7 @@ export default function AuditPage() {
       wrap: true,
       render: (entry) => (
         <span className="text-[12px]" style={{ color: "var(--ink-2)" }}>
-          {describe(entry.detail) || "—"}
+          {describe(entry.detail) || "Sans détail"}
         </span>
       ),
     },
@@ -99,7 +99,7 @@ export default function AuditPage() {
       key: "ip",
       header: "Adresse",
       width: 130,
-      render: (entry) => <span className="num text-[12px]">{entry.ip ?? "—"}</span>,
+      render: (entry) => <span className="num text-[12px]">{entry.ip ?? MISSING.notProvided}</span>,
     },
   ];
 
@@ -131,7 +131,7 @@ export default function AuditPage() {
           query={query}
           skeleton={<SkeletonRows rows={10} columns={6} />}
           empty={(d) => !d?.entries?.length}
-          emptyMessage="Aucune entrée"
+          emptyMessage="Aucune action journalisée avec ces filtres"
           emptyHint="Les actions sensibles (connexions, comptes, objectifs SLA) apparaissent ici dès qu'elles ont lieu."
         >
           {(d) => (

@@ -376,3 +376,123 @@ def outages_from_events(ref: str, events, tag: str = "DOWN") -> list[dict]:
     if opened is not None:
         records.append({"object_id": ref, "start": opened, "end": None, "tag": tag})
     return records
+
+
+# ---------------------------------------------------------------------------
+# Type, rôle et modèle d'un équipement (INC-33, AM-32)
+# ---------------------------------------------------------------------------
+# Les outils publient des valeurs de niveaux différents : une classe
+# (« NetworkDevice » iTop, « host » Centreon), un rôle (« Router »), voire un
+# MODÈLE (« 7750 SR-7 » Nokia). Le NOC les ramène à trois champs distincts :
+#
+#   type    l'une des quatre catégories du dictionnaire de l'agence —
+#           Hôte, Équipement réseau, Serveur, Machine virtuelle — ou, pour
+#           un matériel qui n'y entre pas (onduleur, imprimante…), son
+#           libellé français : on ne range pas un onduleur parmi les serveurs ;
+#   rôle    la fonction précise (Routeur, Commutateur, Pare-feu…) ;
+#   modèle  la référence matérielle, jamais confondue avec le type.
+HOST = "Hôte"
+NETWORK = "Équipement réseau"
+SERVER = "Serveur"
+VM = "Machine virtuelle"
+
+# clé normalisée -> (type, rôle)
+_TYPES = {
+    "host": (HOST, None),
+    "networkdevice": (NETWORK, None),
+    "ne": (NETWORK, None),
+    "router": (NETWORK, "Routeur"),
+    "switch": (NETWORK, "Commutateur"),
+    "firewall": (NETWORK, "Pare-feu"),
+    "accesspoint": (NETWORK, "Borne Wi-Fi"),
+    "wifi": (NETWORK, "Borne Wi-Fi"),
+    "server": (SERVER, None),
+    "virtualmachine": (VM, None),
+    "vm": (VM, None),
+    "pc": ("Poste de travail", None),
+    "printer": ("Imprimante", None),
+    "storagesystem": ("Stockage", None),
+    "nas": ("Stockage", None),
+    "san": ("Stockage", None),
+    "ups": ("Onduleur", None),
+    # Libellés français des CMDB (iTop).
+    "routeur": (NETWORK, "Routeur"),
+    "commutateur": (NETWORK, "Commutateur"),
+    "parefeu": (NETWORK, "Pare-feu"),
+    "terminalvsat": (NETWORK, "Terminal VSAT"),
+    "vsat": (NETWORK, "Terminal VSAT"),
+    "faisceauhertzien": (NETWORK, "Faisceau hertzien"),
+    "serveur": (SERVER, None),
+}
+
+# Familles de MODÈLES reconnaissables : (motif, type, rôle). Sert deux fois —
+# une valeur de « type » qui est en fait un modèle sans chiffre (« Wavence
+# UBT-SA »), et le type d'un équipement qu'aucun outil ne type mais dont
+# l'inventaire publie le modèle (alors marqué « déduit »). Seules des
+# références sans ambiguïté figurent ici ; « V2 » ou « SparX-IV » ne disent
+# rien et restent sans type.
+_MODEL_FAMILIES = [
+    (r"^(WS-C|C1300-|C9[23]00|CATALYST)", NETWORK, "Commutateur"),
+    (r"^(ASR-|ISR|CISCO(19|29|39|43|44)\d\d|CCR\d|7705 SAR|7750 SR)", NETWORK, "Routeur"),
+    (r"^(WAVENCE|UBT-)", NETWORK, "Faisceau hertzien"),
+    (r"^(FORTIGATE|FG-\d|PA-\d{3,4}\b|ASA ?55)", NETWORK, "Pare-feu"),
+    (r"^(VIRTUALBOX|VMWARE VIRTUAL|KVM|QEMU|HYPER-V|VIRTUAL MACHINE)", VM, None),
+    (r"^(POWEREDGE|PROLIANT|THINKSYSTEM)", SERVER, None),
+]
+
+
+def _type_key(raw: str) -> str:
+    return "".join(ch for ch in str(raw) if ch not in " _-").lower()
+
+
+# Valeurs déjà en français (cycle précédent, saisie dans iTop) : « Routeur »,
+# « Équipement réseau » se reconnaissent aussi.
+for _type, _role in list(_TYPES.values()):
+    _TYPES.setdefault(_type_key(_type), (_type, None))
+    if _role:
+        _TYPES.setdefault(_type_key(_role), (_type, _role))
+
+
+def classify_model(model: str | None) -> tuple[str, str | None] | None:
+    """(type, rôle) d'une référence de modèle connue, sinon None."""
+    import re
+
+    text = (model or "").strip().upper()
+    if not text:
+        return None
+    for pattern, category, role in _MODEL_FAMILIES:
+        if re.match(pattern, text):
+            return category, role
+    return None
+
+
+def classify_type(raw: str | None) -> tuple[str | None, str | None, str | None]:
+    """(type, rôle, modèle) d'une valeur de type publiée par un outil.
+
+    Une valeur inconnue qui contient un chiffre est une référence de modèle
+    (« 7750 SR-7 ») : type « Équipement réseau », modèle = la valeur. Une
+    valeur inconnue sans chiffre est gardée telle quelle — mieux vaut un
+    libellé brut qu'une catégorie inventée.
+    """
+    if not raw or not str(raw).strip():
+        return None, None, None
+    text = str(raw).strip()
+    known = _TYPES.get(_type_key(text))
+    if known:
+        return known[0], known[1], None
+    # Modèle connu publié comme type (« Wavence UBT-SA »).
+    family = classify_model(text)
+    if family:
+        return family[0], family[1], text
+    # Libellé libre qui COMMENCE par un rôle ou un type connu : « Routeur de
+    # site (fibre) », « Commutateur de distribution », « Terminal VSAT ».
+    # Le libellé complet reste lisible dans la fiche technique de l'outil.
+    words = text.replace("(", " ").split()
+    for size in (2, 1):
+        if len(words) >= size:
+            known = _TYPES.get(_type_key("".join(words[:size])))
+            if known:
+                return known[0], known[1], None
+    if any(ch.isdigit() for ch in text):
+        return NETWORK, None, text
+    return text, None, None

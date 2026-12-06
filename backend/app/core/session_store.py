@@ -31,6 +31,11 @@ ACCESS_REVOKED_KEY = "access_revoked_before:{user_id}"
 
 FAILURES_KEY = "auth_failures:{scope}:{subject}"
 LOCK_KEY = "auth_locked:{scope}:{subject}"
+# Nombre de verrous posés sur 24 h : chaque nouveau verrou dure le double du
+# précédent (15 min, 30 min, 1 h…), plafonné à LOCK_MAX_SECONDS.
+LOCK_LEVEL_KEY = "auth_lock_level:{scope}:{subject}"
+LOCK_LEVEL_TTL_SECONDS = 24 * 3600
+LOCK_MAX_SECONDS = int(os.getenv("LOGIN_LOCK_MAX_SECONDS", str(4 * 3600)))
 
 PIN_MAX_ATTEMPTS = 5
 PIN_LOCK_WINDOW_SECONDS = 15 * 60
@@ -212,19 +217,34 @@ def lock_ttl(scope: str, value: str) -> int | None:
     return ttl if ttl and ttl > 0 else None
 
 
-def register_failure(scope: str, value: str, max_failures: int, window_seconds: int) -> None:
+def lock_duration(level: int, window_seconds: int) -> int:
+    """Verrouillage PROGRESSIF : double à chaque récidive, plafonné."""
+    return min(window_seconds * 2 ** max(0, level - 1), max(window_seconds, LOCK_MAX_SECONDS))
+
+
+def register_failure(scope: str, value: str, max_failures: int, window_seconds: int) -> int | None:
+    """Compte un échec. Rend la durée du verrou s'il vient d'être posé."""
     subject = _subject(value)
     key = FAILURES_KEY.format(scope=scope, subject=subject)
     attempts = redis_client.incr(key)
     if attempts == 1:
         redis_client.expire(key, window_seconds)
-    if attempts >= max_failures:
-        redis_client.set(LOCK_KEY.format(scope=scope, subject=subject), "1", ex=window_seconds)
-        redis_client.delete(key)
+    if attempts < max_failures:
+        return None
+    level_key = LOCK_LEVEL_KEY.format(scope=scope, subject=subject)
+    level = int(redis_client.incr(level_key))
+    redis_client.expire(level_key, LOCK_LEVEL_TTL_SECONDS)
+    duration = lock_duration(level, window_seconds)
+    redis_client.set(LOCK_KEY.format(scope=scope, subject=subject), "1", ex=duration)
+    redis_client.delete(key)
+    return duration
 
 
 def clear_failures(scope: str, value: str) -> None:
-    redis_client.delete(FAILURES_KEY.format(scope=scope, subject=_subject(value)))
+    """Après un succès : compteur et récidive oubliés."""
+    subject = _subject(value)
+    redis_client.delete(FAILURES_KEY.format(scope=scope, subject=subject))
+    redis_client.delete(LOCK_LEVEL_KEY.format(scope=scope, subject=subject))
 
 
 def clear_lock(scope: str, value: str) -> None:
@@ -239,27 +259,46 @@ def clear_lock(scope: str, value: str) -> None:
 # Trois compteurs : le compte désigné (un code court ne doit pas s'essayer
 # depuis plusieurs adresses), l'adresse, et tous confondus.
 
-def is_pin_locked(ip: str, username: str) -> int | None:
+def _pin_scopes(ip: str, username: str, device: str | None):
+    """Compteurs du PIN. La source est le POSTE reconnu quand il y en a un,
+    sinon l'adresse IP : derrière un NAT, une salle entière partage une IP.
+
+    pin_user  le compte depuis CETTE source : un tiers qui se trompe ailleurs
+              ne bloque pas l'agent sur sa console ;
+    pin_acct  le compte depuis toutes les sources, seuil cinq fois plus haut ;
+    pin_src   une source qui essaie plusieurs comptes ;
+    pin_all   toute la plateforme (balayage d'un PIN sur tous les comptes).
+    """
+    account = username.strip().lower()
+    source = f"device:{device}" if device else ip
+    return (
+        ("pin_user", f"{account}|{source}", PIN_MAX_ATTEMPTS),
+        ("pin_acct", account, PIN_MAX_ATTEMPTS * 5),
+        ("pin_ip", source, PIN_MAX_ATTEMPTS),
+        ("pin_all", "*", PIN_GLOBAL_MAX_FAILURES),
+    )
+
+
+def is_pin_locked(ip: str, username: str, device: str | None = None) -> int | None:
     """Retourne le TTL restant en secondes si verrouillé, sinon None."""
     remaining = [
-        ttl for ttl in (
-            lock_ttl("pin_user", username.strip().lower()),
-            lock_ttl("pin_ip", ip), lock_ttl("pin_all", "*"),
-        ) if ttl
+        ttl for ttl in (lock_ttl(scope, subject) for scope, subject, _ in
+                        _pin_scopes(ip, username, device)) if ttl
     ]
     return max(remaining) if remaining else None
 
 
-def register_pin_failure(ip: str, username: str) -> None:
-    register_failure(
-        "pin_user", username.strip().lower(), PIN_MAX_ATTEMPTS, PIN_LOCK_WINDOW_SECONDS
-    )
-    register_failure("pin_ip", ip, PIN_MAX_ATTEMPTS, PIN_LOCK_WINDOW_SECONDS)
-    register_failure("pin_all", "*", PIN_GLOBAL_MAX_FAILURES, PIN_LOCK_WINDOW_SECONDS)
+def register_pin_failure(ip: str, username: str, device: str | None = None) -> int | None:
+    locks = [
+        register_failure(scope, subject, limit, PIN_LOCK_WINDOW_SECONDS)
+        for scope, subject, limit in _pin_scopes(ip, username, device)
+    ]
+    return max((lock for lock in locks if lock), default=None)
 
 
-def clear_pin_failures(ip: str, username: str) -> None:
-    clear_failures("pin_user", username.strip().lower())
+def clear_pin_failures(ip: str, username: str, device: str | None = None) -> None:
+    for scope, subject, _ in _pin_scopes(ip, username, device)[:2]:
+        clear_failures(scope, subject)
     # Le compteur de l'adresse reste : un compte valide n'efface pas les
     # essais faits sur les autres.
 

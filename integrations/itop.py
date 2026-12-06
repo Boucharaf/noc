@@ -46,6 +46,7 @@ logger = logging.getLogger(__name__)
 # dérive de VirtualDevice. Demander l'attribut à toutes les classes fait
 # répondre iTop « invalid attribute code », et la classe entière disparaît de
 # l'inventaire — son absence est alors signalée dans la santé de l'intégration.
+_PHYSICAL_FIELDS = "id,name,status,org_id_friendlyname,location_id_friendlyname"
 _CLASS_FIELDS = {
     "NetworkDevice": "id,name,status,org_id_friendlyname,location_id_friendlyname,managementip",
     "Server": "id,name,status,org_id_friendlyname,location_id_friendlyname,managementip",
@@ -132,7 +133,8 @@ class ITopClient(SourceClient):
     def __init__(self, base_url: str, user: str = "", password: str = "",
                  verify_ssl: bool = True, timeout_s: float = 30.0,
                  ticket_classes: tuple[str, ...] = ("Incident", "UserRequest"),
-                 zbx_event_field: str = "", timezone_name: str = "Europe/Paris"):
+                 zbx_event_field: str = "", timezone_name: str = "Europe/Paris",
+                 ci_classes: tuple[str, ...] = ()):
         super().__init__(base_url, user, password, verify_ssl, timeout_s)
         # L'URL de l'agence porte souvent déjà le script et sa version :
         # « https://helpdesk.example.bf/webservices/rest.php?version=1.0 ».
@@ -140,6 +142,13 @@ class ITopClient(SourceClient):
         root = self.base_url.split("/webservices/", 1)[0]
         self.endpoint = f"{root}/webservices/rest.php"
         self.ticket_classes = ticket_classes
+        # Classes de CI lues : les trois de base, plus celles de ITOP_CI_CLASSES
+        # (ex. PC, Printer, StorageSystem, TelephonyCI…), demandées avec les
+        # attributs d'un PhysicalDevice — repli automatique sur le socle
+        # FunctionalCI si la classe ne porte pas la localisation.
+        self.class_fields = dict(_CLASS_FIELDS)
+        for cls in ci_classes:
+            self.class_fields.setdefault(cls, _PHYSICAL_FIELDS)
         self.zbx_event_field = zbx_event_field.strip()
         # Compteurs SLA acceptés par l'instance, par classe (appris au refus).
         self._sla_fields: dict[str, tuple[str, ...]] = {}
@@ -240,6 +249,9 @@ class ITopClient(SourceClient):
             )
         except ToolUnavailable as exc:
             message = str(exc).lower()
+            if "invalid attribute" in message and fields not in (_MINIMAL_FIELDS, _PHYSICAL_FIELDS):
+                # Classe sans adresse d'administration : on garde la localisation.
+                return await self._get_class(cls, _PHYSICAL_FIELDS)
             if "invalid attribute" in message and fields != _MINIMAL_FIELDS:
                 logger.info(
                     "iTop : classe %s — attribut refusé, repli sur les champs minimaux (%s)",
@@ -294,7 +306,7 @@ class ITopClient(SourceClient):
 
     async def fetch_nodes(self) -> list[Node]:
         nodes: list[Node] = []
-        for cls, fields in _CLASS_FIELDS.items():
+        for cls, fields in self.class_fields.items():
             result = await self._get_class(cls, fields)
             if result is None:
                 continue
@@ -645,6 +657,50 @@ class ITopClient(SourceClient):
                 self._ticket(cls, obj) for obj in self._objects(result, "core/get").values()
             )
         return tickets
+
+    async def fetch_status_changes(self, start: datetime, end: datetime) -> list[dict] | None:
+        """Changements de statut des tickets sur la période, lus dans le
+        journal d'historique d'iTop (CMDBChangeOpSetAttributeScalar).
+
+        Donne le temps RÉEL passé dans chaque étape (AM-20). None si
+        l'instance ou le compte API n'y donne pas accès : l'appelant revient
+        alors aux dates d'affectation et de résolution, et le dit.
+        """
+        classes = "','".join(self.ticket_classes)
+        condition = (
+            f"objclass IN ('{classes}') AND attcode = 'status' "
+            f"AND date >= '{start.astimezone(self.tz):%Y-%m-%d %H:%M:%S}' "
+            f"AND date < '{end.astimezone(self.tz):%Y-%m-%d %H:%M:%S}'"
+        )
+        try:
+            result = await self._get_all(
+                "core/get",
+                {
+                    "class": "CMDBChangeOpSetAttributeScalar",
+                    "key": f"SELECT CMDBChangeOpSetAttributeScalar WHERE {condition}",
+                    "output_fields": "objclass,objkey,oldvalue,newvalue,date",
+                },
+            )
+        except ToolUnavailable as exc:
+            # Enrichissement facultatif (droits du compte API sur l'historique,
+            # module absent…) : son absence est dite, elle ne bloque rien.
+            logger.info("iTop : journal des statuts indisponible (%s)", exc)
+            return None
+        changes = []
+        for obj in self._objects(result, "core/get").values():
+            fields = obj.get("fields") or {}
+            at = sql_to_dt(fields.get("date"), self.tz)
+            if at is None:
+                continue
+            changes.append({
+                "ticket_id": str(fields.get("objkey") or ""),
+                "class": fields.get("objclass"),
+                "from": str(fields.get("oldvalue") or "").lower() or None,
+                "to": str(fields.get("newvalue") or "").lower() or None,
+                "at": at,
+            })
+        changes.sort(key=lambda change: change["at"])
+        return changes
 
     async def fetch_sla_targets(self) -> list[dict]:
         """Seuils de service (SLT) déclarés dans iTop.

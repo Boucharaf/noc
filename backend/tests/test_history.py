@@ -330,7 +330,10 @@ NOW = T0 + 2 * CYCLE
 
 
 @pytest.mark.parametrize("row, at, expected", [
-    ({}, T0 + timedelta(minutes=6), (T0 + timedelta(minutes=6), "tool")),
+    # Date de l'outil prise ENTRE l'ouverture et maintenant, exprimée en cycles :
+    # une date fixe (« + 6 min ») tombait dans le futur avec un cycle de 60 s
+    # (COLLECT_INTERVAL_S de docker-compose) et était rejetée à bon droit.
+    ({}, T0 + CYCLE + timedelta(seconds=30), (T0 + CYCLE + timedelta(seconds=30), "tool")),
     ({}, None, (NOW, "observed")),
     ({}, T0 - timedelta(days=1), (NOW, "observed")),        # date antérieure à l'alerte
     ({"acknowledged": None}, None, (None, "undated")),      # ligne d'avant la mise à jour

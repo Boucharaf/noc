@@ -101,10 +101,19 @@ async def collect_report_data(db: Session, month: int, year: int) -> dict:
     }
 
 
-def _duration(minutes) -> str:
+# Une donnée absente se NOMME, comme à l'écran (lib/format.js, MISSING) : un
+# « — » ne dit pas si la valeur manque faute de tickets, faute de source ou
+# faute d'objectif, et se lisait « ? » dans les PDF d'avant la police Unicode.
+NO_DATA = "Aucune donnée"
+NOT_EVALUABLE = "Non évaluable"
+NOT_COMPARABLE = "Non comparable"
+NOT_PROVIDED = "Non renseigné"
+
+
+def _duration(minutes, missing: str = NOT_EVALUABLE) -> str:
     """Durée lisible : 47 min, 2 h 15, 3 j 4 h."""
     if minutes is None:
-        return "—"
+        return missing
     total = max(0, round(float(minutes)))
     if total < 60:
         return f"{total} min"
@@ -116,27 +125,35 @@ def _duration(minutes) -> str:
     return f"{days} j {hours} h" if hours else f"{days} j"
 
 
-def _pct(value) -> str:
-    return "—" if value is None else f"{value:.1f} %".replace(".", ",")
+def _pct(value, missing: str = NOT_EVALUABLE) -> str:
+    return missing if value is None else f"{value:.1f} %".replace(".", ",")
 
 
 def incident_rows(data: dict) -> list[list[str]]:
     """Section 2 : volumes et délais des tickets iTop du mois."""
     totals = (data["sla"] or {}).get("totals") or {}
     kpis = data["incidents"] or {}
+    # Chaque absence dit sa raison : pas de ticket, pas de ticket affecté ou
+    # résolu, champ non publié par iTop.
+    no_ticket = f"{NOT_EVALUABLE} (aucun ticket)"
+    no_assigned = f"{NOT_EVALUABLE} (aucun ticket affecté)"
+    no_resolved = f"{NOT_EVALUABLE} (aucun ticket résolu)"
+    no_cause = (
+        "Non publié par iTop" if not kpis.get("cause_available") else no_resolved
+    )
     return [
         ["Incidents ouverts dans le mois", _fmt(kpis.get("total"))],
         ["Incidents résolus", _fmt(kpis.get("resolved"))],
-        ["Taux de résolution", _pct(kpis.get("resolution_rate_pct"))],
-        ["Délai moyen de prise en charge (MTTO)", _duration(totals.get("mtto_minutes"))],
-        ["Délai moyen de résolution (MTTR)", _duration(totals.get("mttr_minutes"))],
-        ["Respect des SLA", _pct(totals.get("compliance_pct"))],
+        ["Taux de résolution", _pct(kpis.get("resolution_rate_pct"), no_ticket)],
+        ["Délai moyen de prise en charge (MTTO)", _duration(totals.get("mtto_minutes"), no_assigned)],
+        ["Délai moyen de résolution (MTTR)", _duration(totals.get("mttr_minutes"), no_resolved)],
+        ["Respect des SLA", _pct(totals.get("compliance_pct"), f"{NOT_EVALUABLE} (aucun ticket évalué)")],
         ["Incidents hors délai", _fmt(totals.get("breached"))],
         [
             f"Équipements récurrents (≥ {kpis.get('recurrent_threshold', 3)} tickets)",
             _fmt(kpis.get("recurrent_nodes")),
         ],
-        ["Incidents résolus sans cause identifiée", _pct(kpis.get("without_cause_pct"))],
+        ["Incidents résolus sans cause identifiée", _pct(kpis.get("without_cause_pct"), no_cause)],
         ["Incidents rouverts", _fmt(kpis.get("reopened"))],
     ]
 
@@ -151,7 +168,7 @@ def severity_rows(data: dict) -> list[list[str]]:
             _fmt(row.get("incidents")),
             _duration(row.get("mtto_minutes")),
             _duration(row.get("mttr_minutes")),
-            _duration((targets.get(row["severity"]) or {}).get("ttr")),
+            _duration((targets.get(row["severity"]) or {}).get("ttr"), "Sans objectif"),
             _pct(row.get("compliance_pct")),
         ]
         for row in sla.get("by_severity") or []
@@ -170,8 +187,8 @@ def breach_rows(data: dict) -> list[list[str]]:
     """Section 6 : les plus longs dépassements d'objectif."""
     return [
         [
-            row.get("ref") or "—",
-            row.get("node_name") or "—",
+            row.get("ref") or NOT_PROVIDED,
+            row.get("node_name") or NOT_PROVIDED,
             SEVERITY_LABELS.get(row["severity"], row["severity"]),
             _duration(row["ttr_minutes"]) + (" (en cours)" if row.get("open") else ""),
             _duration(row["target_minutes"]),
@@ -199,6 +216,31 @@ METHOD_NOTE = (
 )
 
 
+def monthly_rows(data: dict) -> list[list[str]]:
+    """Section 1 : le mois, le précédent et l'écart, chaque absence nommée.
+
+    L'écart n'est publié que si le mois précédent a au moins 15 jours de
+    bilans (kpi_service.monthly_summary) : sinon « Non comparable ».
+    """
+    current = data["monthly"]["current"]
+    previous = data["monthly"]["previous"]
+    delta = data["monthly"]["delta"]
+    rows = []
+    for key, label, suffix in (
+        ("availability_pct", "Disponibilité", " %"),
+        ("avg_alerts", "Alertes actives (moyenne)", ""),
+        ("avg_critical", "Alertes critiques (moyenne)", ""),
+        ("avg_down", "Équipements en panne (moyenne)", ""),
+    ):
+        rows.append([
+            label,
+            _fmt(current.get(key), suffix),
+            _fmt(previous.get(key), suffix),
+            _fmt(delta.get(key), default=NOT_COMPARABLE),
+        ])
+    return rows
+
+
 def _ensure_output_dir() -> str:
     os.makedirs(REPORT_OUTPUT_DIR, exist_ok=True)
     return REPORT_OUTPUT_DIR
@@ -210,12 +252,11 @@ def _filename(month: int, year: int, extension: str) -> str:
     )
 
 
-def _fmt(value, suffix: str = "", default: str = "—") -> str:
-    """Valeur formatée, avec un tiret cadratin quand elle est absente.
+def _fmt(value, suffix: str = "", default: str = NO_DATA) -> str:
+    """Valeur formatée, ou un libellé qui dit pourquoi elle manque.
 
     Un « 0 » à la place d'une donnée manquante est un mensonge : il se lit
-    « aucun incident » là où la vérité est « nous ne savons pas ». Le tiret
-    dit qu'on ne sait pas.
+    « aucun incident » là où la vérité est « nous ne savons pas ».
     """
     if value is None:
         return default
@@ -275,29 +316,15 @@ def render_pdf(data: dict, path: str | None = None) -> str:
     # -- 1. Indicateurs ---------------------------------------------------
     _section("1. Indicateurs du mois")
     current = data["monthly"]["current"]
-    previous = data["monthly"]["previous"]
-    delta = data["monthly"]["delta"]
 
-    _row([(90, "Indicateur", "L"), (35, "Mois", "R"), (35, "Précédent", "R"), (30, "Écart", "R")], border=1)
-    for key, label, suffix in (
-        ("availability_pct", "Disponibilité", " %"),
-        ("avg_alerts", "Alertes actives (moyenne)", ""),
-        ("avg_critical", "Alertes critiques (moyenne)", ""),
-        ("avg_down", "Équipements en panne (moyenne)", ""),
-    ):
-        _row(
-            [
-                (90, label, "L"),
-                (35, _fmt(current.get(key), suffix), "R"),
-                (35, _fmt(previous.get(key), suffix), "R"),
-                (30, _fmt(delta.get(key)), "R"),
-            ]
-        )
+    _row([(80, "Indicateur", "L"), (35, "Mois", "R"), (35, "Précédent", "R"), (40, "Écart", "R")], border=1)
+    for label, value, before, change in monthly_rows(data):
+        _row([(80, label, "L"), (35, value, "R"), (35, before, "R"), (40, change, "R")])
 
     if not data["monthly"]["reliable"]:
         pdf.set_font(font, "I", 9)
         _line(
-            f"Attention : seulement {current['days_with_data']} jour(s) de "
+            f"Attention : seulement {current['days_with_data']} jour{'s' if current['days_with_data'] > 1 else ''} de "
             "données sur ce mois. Les moyennes ci-dessus ne sont pas "
             "comparables à celles d'un mois complet.",
             5,
@@ -331,7 +358,7 @@ def render_pdf(data: dict, path: str | None = None) -> str:
         for site in data["sites"]:
             _row(
                 [
-                    (70, site["site"] or "—", "L"),
+                    (70, site["site"] or "Site non renseigné", "L"),
                     (40, _fmt(site.get("availability_pct"), " %"), "R"),
                     (40, _fmt(site.get("avg_alerts")), "R"),
                     (40, _fmt(site.get("avg_down")), "R"),
@@ -401,26 +428,11 @@ def render_docx(data: dict) -> str:
                 cells[index].text = str(value)
 
     document.add_heading("1. Indicateurs du mois", level=1)
-    current, previous, delta = (
-        data["monthly"]["current"],
-        data["monthly"]["previous"],
-        data["monthly"]["delta"],
-    )
-    _table(
-        ["Indicateur", "Mois", "Précédent", "Écart"],
-        [
-            [label, _fmt(current.get(key), suffix), _fmt(previous.get(key), suffix), _fmt(delta.get(key))]
-            for key, label, suffix in (
-                ("availability_pct", "Disponibilité", " %"),
-                ("avg_alerts", "Alertes actives (moyenne)", ""),
-                ("avg_critical", "Alertes critiques (moyenne)", ""),
-                ("avg_down", "Équipements en panne (moyenne)", ""),
-            )
-        ],
-    )
+    current = data["monthly"]["current"]
+    _table(["Indicateur", "Mois", "Précédent", "Écart"], monthly_rows(data))
     if not data["monthly"]["reliable"]:
         warning = document.add_paragraph(
-            f"Attention : seulement {current['days_with_data']} jour(s) de données "
+            f"Attention : seulement {current['days_with_data']} jour{'s' if current['days_with_data'] > 1 else ''} de données "
             "sur ce mois. Les moyennes ne sont pas comparables à un mois complet."
         )
         warning.runs[0].italic = True
@@ -444,7 +456,7 @@ def render_docx(data: dict) -> str:
             ["Site", "Disponibilité", "Alertes (moy.)", "En panne (moy.)"],
             [
                 [
-                    site["site"] or "—",
+                    site["site"] or "Site non renseigné",
                     _fmt(site.get("availability_pct"), " %"),
                     _fmt(site.get("avg_alerts")),
                     _fmt(site.get("avg_down")),

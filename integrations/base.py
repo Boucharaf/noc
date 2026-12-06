@@ -64,8 +64,11 @@ def _safe_error(value: object) -> str:
         r"\1\2:***@",
         str(value),
     )
+    text = re.sub(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", r"\1 ***", text)
+    # « password=x », « token: x » et la forme JSON « "auth_pwd": "x" ».
     return re.sub(
-        r"(?i)(token|api[_-]?key|password|passwd|secret)([=:])([^\s&,;]+)",
+        r"(?i)(token|api[_-]?key|password|passwd|auth_pwd|secret)([\"']?\s*[=:]\s*[\"']?)"
+        r"([^\s&,;\"'}]+)",
         r"\1\2***",
         text,
     )

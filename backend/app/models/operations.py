@@ -44,6 +44,11 @@ class User(Base):
     must_change_password = Column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Identifiant attribué par un tiers (compte Chef NOC à sa création) : à
+    # remplacer, avec le mot de passe, à la toute première connexion.
+    must_change_username = Column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     last_login_at = Column(DateTime(timezone=True))
     # Rattachement en TEXTE : la géographie appartient aux outils sources
     # (groupes Zabbix/Centreon, Location iTop). Le NOC n'en tient plus de
@@ -347,6 +352,27 @@ class AuditLog(Base):
     target = Column(Text)
     detail = Column(JSONB)
     ip_address = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TicketLink(Base):
+    """Rattachement d'un ticket iTop à un équipement, saisi dans le NOC.
+
+    Pour les tickets sans CI exploitable (AM-19, INC-11) : le lien est
+    appliqué à la lecture (geo_service.locate_ticket) et prime sur le
+    rapprochement par le titre, jamais sur un CI lié dans iTop. Chaque pose
+    ou retrait est journalisé (incident.ci_linked / incident.ci_unlinked).
+    iTop n'est pas modifié : la correction durable reste à faire dans iTop.
+    """
+
+    __tablename__ = "ops_ticket_link"
+
+    id = Column(Integer, primary_key=True)
+    ticket_key = Column(Text, unique=True, nullable=False)
+    node_id = Column(Text, nullable=False)
+    node_name = Column(Text)
+    note = Column(Text)
+    created_by = Column(Integer, ForeignKey("noc_user.id", ondelete="SET NULL"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 

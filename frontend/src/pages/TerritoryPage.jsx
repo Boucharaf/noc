@@ -9,9 +9,9 @@ import SlaBreakdown from "../components/domain/SlaBreakdown";
 import { complianceColor } from "../lib/itop";
 import { NodeStateBadge, SeverityBadge, ToolTag } from "../components/ui/Badge";
 import { EmptyState, QueryBoundary, SkeletonRows } from "../components/ui/States";
-import { decimal, num, pct, smartTime, availabilityPct } from "../lib/format";
+import { periodBasis, dateTime, pluralS, decimal, num, pct, smartTime, availabilityPct } from "../lib/format";
 import { LEVEL } from "../lib/locality";
-import { availabilityColor, classHint, fleetColor, thresholdTarget, toolLabel } from "../lib/vocabulary";
+import { availabilityColor, classHint, fleetColor, nodeTypeLabel, thresholdTarget, toolLabel, zoneMeta } from "../lib/vocabulary";
 import { useGeoBreakdown, useGeoSite, useHistoryRanking, useSlaIncidents } from "../hooks/queries";
 import { useScopeStore } from "../store/scope";
 import { useWindowStore, windowDays, windowLabel } from "../store/ui";
@@ -63,54 +63,57 @@ function Breadcrumb({ region, province, site, setPath }) {
   );
 }
 
-function KpiRow({ totals, level, count }) {
+function KpiRow({ totals: loaded, level, count, query }) {
   const hours = useWindowStore((s) => s.hours);
-  const history = useHistoryRanking({ kind: "node", days: windowDays(hours), limit: 1 });
-  if (!totals) return null;
+  const history = useHistoryRanking({ kind: "node", days: windowDays(hours), hours, limit: 1 });
+  // Pendant le chargement, la rangée garde sa place (INC-36) : squelettes.
+  if (!loaded && !query?.isLoading && !query?.isError) return null;
+  const totals = loaded ?? {};
   const availability = history.data?.available ? history.data.average_pct : null;
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
       {/* INC-01 : sur la durée (KPI-01) et à l'instant (KPI-02), séparément. */}
-      <Stat
+      <Stat query={history}
         label="Disponibilité"
         value={availability == null ? "Non évaluable" : pct(availability, 2)}
         color={availabilityColor(availability)}
         target={thresholdTarget("access")}
         hint={classHint(history.data?.classes)}
-        footer={`${windowLabel(hours)} · journal historique`}
+        footer={availability == null ? `${windowLabel(hours)} · journal historique` : periodBasis(history.data.basis)}
       />
-      <Stat
+      <Stat query={query}
         label="Parc en service"
         value={availabilityPct(totals.availability_pct, 1)}
         color={fleetColor(totals.availability_pct)}
         target={thresholdTarget("fleet")}
         // Base = équipements supervisés ; les non supervisés sont à part (AM-29).
-        hint={`${num(totals.up)} / ${num(totals.supervised ?? totals.up + totals.degraded + totals.down)} supervisés en service${
-          totals.unsupervised ? ` · ${num(totals.unsupervised)} non supervisé(s)` : ""
+        hint={`${num(totals.up)} / ${num(totals.supervised)} supervisés en service${
+          totals.unsupervised ? ` · ${num(totals.unsupervised)} non supervisé${pluralS(totals.unsupervised)}` : ""
         }`}
+        footer={totals.computed_at ? `instantané · calculé le ${dateTime(totals.computed_at)}` : undefined}
       />
-      <Stat label="Équipements" value={num(totals.nodes)} hint={`${num(totals.maintenance)} en maintenance`} />
-      <Stat
-        label="En panne"
+      <Stat query={query} label="Équipements" value={num(totals.nodes)} hint={`${num(totals.maintenance)} en maintenance`} />
+      <Stat query={query}
+        label="Hors service"
         value={num(totals.down)}
         color={totals.down ? "var(--state-down)" : "var(--state-up)"}
         hint={`${num(totals.degraded)} perturbés · ${num((totals.unknown ?? 0) + (totals.silent ?? 0))} inconnus`}
       />
-      <Stat
+      <Stat query={query}
         label="Alertes outils"
         value={num(totals.alerts)}
         color={totals.alerts_critical ? "var(--sev-critical)" : undefined}
         hint={`${num(totals.alerts_critical)} critiques`}
         to="/alertes"
       />
-      <Stat
+      <Stat query={query}
         label="Incidents iTop"
         value={num(totals.incidents)}
         color={totals.incidents_critical ? "var(--sev-critical)" : undefined}
         hint={`${num(totals.incidents_critical)} critiques · ${num(totals.incidents_unassigned)} non affectés`}
         to="/incidents"
       />
-      <Stat
+      <Stat query={query}
         label={level === "node" ? "Équipements situés" : LEVEL[level].plural}
         value={num(level === "node" ? totals.located_nodes : count)}
         hint={level === "node" ? "avec coordonnées GPS" : "dans ce périmètre"}
@@ -197,7 +200,7 @@ const NODE_COLUMNS = [
       <span>
         <span className="font-medium">{r.name}</span>
         <span className="block text-[12px] num" style={{ color: "var(--ink-3)" }}>
-          {[r.ip, r.node_type].filter(Boolean).join(" · ")}
+          {[r.ip, nodeTypeLabel(r.node_type), r.role, r.model].filter(Boolean).join(" · ")}
         </span>
       </span>
     ),
@@ -223,47 +226,83 @@ const NODE_COLUMNS = [
   { key: "incidents", header: "Incidents", width: 70, align: "right", render: (r) => num(r.incidents) },
 ];
 
+/** Ligne de la fiche site : la valeur, ou « Non disponible » et pourquoi. */
+function SiteRow({ label, children, missing }) {
+  const empty = children == null || children === false || children === "";
+  return (
+    <>
+      <dt style={{ color: "var(--ink-3)" }}>{label}</dt>
+      <dd className="min-w-0" style={{ overflowWrap: "anywhere" }}>
+        {empty ? (
+          <span style={{ color: "var(--ink-3)" }} title={missing}>
+            Non disponible{missing ? ` — ${missing}` : ""}
+          </span>
+        ) : (
+          children
+        )}
+      </dd>
+    </>
+  );
+}
+
 function SitePanels({ site }) {
   const detail = useGeoSite(site);
   const data = detail.data;
   return (
     <div className="grid grid-cols-12 gap-2 items-start">
-      <Panel title="Fiche du site" className="col-span-12 lg:col-span-4" accent="var(--accent)">
+      <Panel scope={{ period: "live", place: site }} title="Fiche du site" className="col-span-12 lg:col-span-4" accent="var(--accent)">
         <QueryBoundary query={detail} compact>
-          {() => (
-            <div className="text-[12.5px] space-y-1">
-              <div className="flex items-center gap-1.5">
-                <MapPin size={13} style={{ color: "var(--accent-ink)" }} />
-                <span>
-                  {data.kpis.latitude != null
-                    ? `${decimal(data.kpis.latitude, 5)}, ${decimal(data.kpis.longitude, 5)}`
-                    : "coordonnées non renseignées"}
-                </span>
-              </div>
-              {data.kpis.latitude != null && (
-                <a
-                  className="btn btn-sm"
-                  href={`https://www.openstreetmap.org/?mlat=${data.kpis.latitude}&mlon=${data.kpis.longitude}#map=16/${data.kpis.latitude}/${data.kpis.longitude}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Ouvrir dans OpenStreetMap ›
-                </a>
-              )}
-              <div style={{ color: "var(--ink-3)" }}>
-                {[data.province, data.region].filter(Boolean).join(" · ")}
-              </div>
-              {data.organisations.length > 0 && (
-                <div>
-                  <span style={{ color: "var(--ink-3)" }}>Structures : </span>
-                  {data.organisations.join(", ")}
+          {() => {
+            const k = data.kpis;
+            const zone = zoneMeta(k);
+            return (
+              <div className="text-[12.5px] space-y-1.5">
+                {/* État général : même règle que la couleur du site sur la carte. */}
+                <div className="flex items-center gap-1.5">
+                  <span className="dot" style={{ background: zone.color }} aria-hidden="true" />
+                  <span className="font-semibold" style={{ color: zone.color }}>{zone.label}</span>
                 </div>
-              )}
-            </div>
-          )}
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                  <SiteRow label="Région">{data.region}</SiteRow>
+                  <SiteRow label="Province">{data.province}</SiteRow>
+                  <SiteRow label="Coordonnées GPS">
+                    {k.latitude != null ? (
+                      <a
+                        className="hover:underline num"
+                        href={`https://www.openstreetmap.org/?mlat=${k.latitude}&mlon=${k.longitude}#map=16/${k.latitude}/${k.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Ouvrir dans OpenStreetMap"
+                      >
+                        <MapPin size={11} className="inline mr-0.5" />
+                        {decimal(k.latitude, 5)}, {decimal(k.longitude, 5)}
+                      </a>
+                    ) : null}
+                  </SiteRow>
+                  <SiteRow label="Équipements">
+                    {k.nodes != null &&
+                      `${num(k.nodes)} · ${num(k.down)} hors service${k.maintenance ? ` · ${num(k.maintenance)} en maintenance` : ""}`}
+                  </SiteRow>
+                  <SiteRow label="Parc en service">{k.availability_pct != null && availabilityPct(k.availability_pct, 1)}</SiteRow>
+                  <SiteRow label="Alertes">
+                    {k.alerts != null && `${num(k.alerts)} dont ${num(k.alerts_critical)} critique${pluralS(k.alerts_critical)}`}
+                  </SiteRow>
+                  <SiteRow label="Incidents iTop">{k.incidents != null && `${num(k.incidents)} ouvert${pluralS(k.incidents)}`}</SiteRow>
+                  {data.organisations.length > 0 && <SiteRow label="Structures">{data.organisations.join(", ")}</SiteRow>}
+                  {/* AM-14 / KPI-25 : rubriques attendues, vides tant qu'aucune
+                      source ne les publie — avec la raison, jamais une estimation. */}
+                  {(data.facilities ?? []).map((item) => (
+                    <SiteRow key={item.key} label={item.label} missing={item.available ? undefined : item.missing}>
+                      {item.value}
+                    </SiteRow>
+                  ))}
+                </dl>
+              </div>
+            );
+          }}
         </QueryBoundary>
       </Panel>
-      <Panel title="Incidents iTop du site" className="col-span-12 lg:col-span-4" to="/incidents" toLabel="Tous">
+      <Panel scope={{ period: "live", place: site }} title="Incidents iTop du site" className="col-span-12 lg:col-span-4" to="/incidents" toLabel="Tous">
         <QueryBoundary query={detail} compact empty={(d) => !d?.incidents?.length} emptyMessage="Aucun incident iTop ouvert">
           {() => (
             <ul className="space-y-1 max-h-[220px] overflow-auto">
@@ -284,7 +323,7 @@ function SitePanels({ site }) {
           )}
         </QueryBoundary>
       </Panel>
-      <Panel title="Alertes des outils" className="col-span-12 lg:col-span-4" to="/alertes" toLabel="Toutes">
+      <Panel scope={{ period: "live", place: site }} title="Alertes des outils" className="col-span-12 lg:col-span-4" to="/alertes" toLabel="Toutes">
         <QueryBoundary query={detail} compact empty={(d) => !d?.alerts?.length} emptyMessage="Aucune alerte active">
           {() => (
             <ul className="space-y-1 max-h-[220px] overflow-auto">
@@ -314,7 +353,9 @@ export default function TerritoryPage() {
   const data = breakdown.data;
   const level = data?.level ?? (site ? "node" : province ? "site" : region ? "province" : "region");
   const slaGroup = level;
-  const sla = useSlaIncidents({ groupBy: slaGroup });
+  // INC-34 : sur la période de la barre, pas sur 30 jours fixes.
+  const hours = useWindowStore((s) => s.hours);
+  const sla = useSlaIncidents({ groupBy: slaGroup, days: windowDays(hours) });
 
   const drill = (row) => {
     if (level === "node") {
@@ -344,15 +385,15 @@ export default function TerritoryPage() {
           <strong className="num" style={{ color: complianceColor(slaTotals?.compliance_pct) }}>
             {pct(slaTotals?.compliance_pct, 1)}
           </strong>{" "}
-          sur {num(slaTotals?.evaluated)} incident(s) évalué(s)
+          sur {num(slaTotals?.evaluated)} incident{pluralS(slaTotals?.evaluated)} évalué{pluralS(slaTotals?.evaluated)}
         </span>
       </div>
 
-      <KpiRow totals={data?.totals} level={level} count={data?.rows?.length} />
+      <KpiRow totals={data?.totals} level={level} count={data?.rows?.length} query={breakdown} />
 
       {/* items-start : un panneau court ne s'étire pas à la hauteur de la carte. */}
       <div className="grid grid-cols-12 gap-2 items-start">
-        <Panel
+        <Panel scope={{ period: "live" }}
           title={level === "region" ? "Carte des régions" : `Carte — ${title}`}
           subtitle={level === "region" ? "couleur = parc en service · clic pour descendre" : undefined}
           className="col-span-12 xl:col-span-7"
@@ -367,9 +408,9 @@ export default function TerritoryPage() {
           />
         </Panel>
 
-        <Panel
+        <Panel scope={{ period: "live" }}
           title={level === "node" ? `Équipements du site` : `${LEVEL[level].plural} — ${title}`}
-          subtitle={`${num(data?.rows?.length)} élément(s), les plus en souffrance d'abord`}
+          subtitle={`${num(data?.rows?.length)} élément${pluralS(data?.rows?.length)}, les plus en souffrance d'abord`}
           className="col-span-12 xl:col-span-5"
           flush
         >
@@ -400,9 +441,9 @@ export default function TerritoryPage() {
       {/* Sans incident sur la période, le panneau n'est pas affiché : le taux
           (« — sur 0 incident ») est déjà rappelé en tête de page. */}
       {(sla.isLoading || sla.isError || (sla.data?.rows?.length ?? 0) > 0) && (
-      <Panel
+      <Panel scope={{ period: "window" }}
         title={`Respect des SLA des incidents iTop — par ${LEVEL[slaGroup].label.toLowerCase()}`}
-        subtitle="30 derniers jours · délais de résolution comparés aux objectifs par gravité"
+        subtitle={`${hours < 24 ? "24 h" : windowLabel(hours)} · délais de résolution comparés aux objectifs par gravité`}
         to="/sla"
         toLabel="Écran SLA"
         flush

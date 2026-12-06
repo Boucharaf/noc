@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import NODE_STATES
 from app.services import live_service
 from collector.operations import window_is_active
+from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,8 @@ async def list_nodes(
                 **node,
                 "tools": sorted((node.get("sources") or {}).keys()),
                 "last_seen_at": seen,
-                "seen_recently": live_service.is_fresh(seen),
+                "freshness": live_service.node_freshness(node, seen),
+        "seen_recently": live_service.node_freshness(node, seen) == "fresh",
             }
         )
 
@@ -190,7 +192,8 @@ async def get_node(db: Session, node_id: str) -> dict | None:
     return {
         **node,
         "last_seen_at": seen,
-        "seen_recently": live_service.is_fresh(seen),
+        "freshness": live_service.node_freshness(node, seen),
+        "seen_recently": live_service.node_freshness(node, seen) == "fresh",
         # Heure de la panne, quand l'outil la date (NetXMS). Montrée seulement
         # si l'équipement n'est pas en service : un « hors service depuis »
         # sur un équipement disponible serait une contradiction à l'écran.
@@ -228,6 +231,41 @@ async def state_counts(db: Session, nodes: list[dict] | None = None) -> dict[str
     return counts
 
 
+async def supervision_coverage(nodes: list[dict]) -> dict:
+    """Équipements supervisés, au total et par site. « Supervisé » a le même
+    sens que partout : état observé (formulas.SUPERVISED_STATES)."""
+    def summary(members: list[dict]) -> dict:
+        states = {}
+        for node in members:
+            states[node.get("state")] = states.get(node.get("state"), 0) + 1
+        supervised = formulas.supervised_count(states)
+        maintenance = states.get("maintenance", 0)
+        expected = len(members) - maintenance
+        return {
+            "total_assets": len(members),
+            "monitored_assets": supervised,
+            "unmonitored_assets": formulas.unsupervised_count(states),
+            "maintenance_assets": maintenance,
+            "coverage_pct": formulas.ratio_pct(supervised, expected, 1),
+        }
+
+    sites: dict[str, list[dict]] = {}
+    for node in nodes:
+        sites.setdefault(node.get("site") or "Site non renseigné", []).append(node)
+    rows = [
+        {"locality": site, "locality_id": site, "region": members[0].get("region"),
+         "ministry": members[0].get("organisation"), **summary(members)}
+        for site, members in sites.items()
+    ]
+    rows.sort(key=lambda r: (-r["unmonitored_assets"], r["locality"].lower()))
+    return {
+        **summary(nodes), "as_of": datetime.now(timezone.utc).isoformat(),
+        "source": "instantané de collecte", "by_locality": rows,
+        # Sans CMDB, le parc attendu n'est que ce que les outils remontent.
+        "is_complete_inventory": any("itop" in (n.get("sources") or {}) for n in nodes),
+    }
+
+
 async def coverage_by_tool(nodes: list[dict] | None = None) -> list[dict]:
     """Couverture de supervision, outil par outil.
 
@@ -251,13 +289,13 @@ async def coverage_by_tool(nodes: list[dict] | None = None) -> list[dict]:
         {
             "tool": tool,
             "nodes": count,
-            "coverage_pct": round(100.0 * count / total, 1) if total else 0.0,
+            "coverage_pct": round(100.0 * count / total, 1) if total else None,
         }
         for tool, count in sorted(by_tool.items(), key=lambda item: -item[1])
     ] + [
         {
             "tool": "_single_source",
             "nodes": single,
-            "coverage_pct": round(100.0 * single / total, 1) if total else 0.0,
+            "coverage_pct": round(100.0 * single / total, 1) if total else None,
         }
     ]

@@ -12,7 +12,7 @@ import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { SEVERITIES, TOOL_LABEL, severityMeta, toolLabel } from "../lib/vocabulary";
 import { incidents as incidentsApi } from "../api/noc";
 import { errorMessage } from "../api/client";
-import { dateTime, num } from "../lib/format";
+import { pluralS, dateTime, num, MISSING } from "../lib/format";
 import { saveBlob } from "../lib/download";
 import {
   useAlertAges,
@@ -23,6 +23,9 @@ import {
   useOverview,
 } from "../hooks/queries";
 import { HourHeatmap } from "../components/charts";
+import KpiCatalogTiles from "../components/domain/KpiCatalogTiles";
+import { PERMISSIONS } from "../lib/permissions";
+import { usePermission } from "../hooks/useSession";
 import { useWindowStore, windowLabel } from "../store/ui";
 
 /**
@@ -56,7 +59,7 @@ function groupByNode(rows) {
   }
   return [...byNode.values()].map((row) =>
     row.grouped_count > 1
-      ? { ...row, description: `${row.description ?? row.message ?? ""} (+${row.grouped_count - 1} autre(s) alerte(s) de cet équipement)` }
+      ? { ...row, description: `${row.description ?? row.message ?? ""} (+${row.grouped_count - 1} autre${pluralS(row.grouped_count - 1)} alerte${pluralS(row.grouped_count - 1)} de cet équipement)` }
       : row,
   );
 }
@@ -72,6 +75,7 @@ export default function AlertsPage() {
   const obsolete = overview.data?.alerts_obsolete ?? 0;
   // INC-25 : heure d'apparition, sur la seule période choisie.
   const hours = useWindowStore((s) => s.hours);
+  const canCatalog = usePermission(PERMISSIONS.VIEW_KPI_CATALOG);
   const hourly = useHourDistribution(hours);
   const flapping = useFlapping();
   const unstable = flapping.data?.available ? flapping.data.rows : [];
@@ -173,7 +177,7 @@ export default function AlertsPage() {
           alerte à chaque bascule. */}
       {unstable.length > 0 && (
         <Notice tone="warning">
-          <strong>{num(unstable.length)}</strong> équipement(s) instable(s) (≥{" "}
+          <strong>{num(unstable.length)}</strong> équipement{pluralS(unstable.length)} instable{pluralS(unstable.length)} (≥{" "}
           {flapping.data.threshold} changements d'état en {flapping.data.hours} h) :{" "}
           {unstable
             .slice(0, 5)
@@ -188,7 +192,7 @@ export default function AlertsPage() {
           listées, mais aucun compteur ne les prend pour actuelles. */}
       {(overview.data?.alerts_unconfirmed ?? 0) > 0 && (
         <Notice tone="info">
-          <strong>{num(overview.data.alerts_unconfirmed)}</strong> alerte(s) non corrigée(s) d'une
+          <strong>{num(overview.data.alerts_unconfirmed)}</strong> alerte{pluralS(overview.data.alerts_unconfirmed)} non corrigée{pluralS(overview.data.alerts_unconfirmed)} d'une
           source arrêtée (
           {Object.entries(overview.data.frozen_sources ?? {})
             .map(([tool, until]) => `${toolLabel(tool)}, dernière donnée le ${dateTime(until)}`)
@@ -200,17 +204,23 @@ export default function AlertsPage() {
       {/* INC-13 : les alertes oubliées faussent HS, disponibilité et criticité. */}
       {obsolete > 0 && (
         <Notice tone="warning">
-          <strong>{num(obsolete)}</strong> alerte(s) active(s) depuis plus de 30 jours sans
+          <strong>{num(obsolete)}</strong> alerte{pluralS(obsolete)} active{pluralS(obsolete)} depuis plus de 30 jours sans
           acquittement{overview.data?.alerts_obsolete_critical
-            ? `, dont ${num(overview.data.alerts_obsolete_critical)} critique(s)`
+            ? `, dont ${num(overview.data.alerts_obsolete_critical)} critique${pluralS(overview.data.alerts_obsolete_critical)}`
             : ""}{" "}
           — marquées « À revoir ». Équipement retiré ou jamais remis en service ? Acquittez-les
           avec un motif ou clôturez-les dans l'outil source.
         </Notice>
       )}
 
+      {canCatalog && (
+        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
+          <KpiCatalogTiles ids={["KPI-11", "KPI-12", "KPI-13", "KPI-14"]} />
+        </div>
+      )}
+
       <div className="grid grid-cols-12 gap-2 items-start">
-        <Panel
+        <Panel scope={{ period: "live" }}
           title="Depuis combien de temps durent les alertes en cours ?"
           subtitle="en rouge : la part des alertes critiques"
           className="col-span-12 xl:col-span-8"
@@ -233,7 +243,7 @@ export default function AlertsPage() {
                         <span className="flex-1">{bucket.label}</span>
                         {bucket.critical > 0 && (
                           <span className="text-[12px]" style={{ color: "var(--sev-critical)" }}>
-                            {num(bucket.critical)} critique(s)
+                            {num(bucket.critical)} critique{pluralS(bucket.critical)}
                           </span>
                         )}
                         <span className="num font-semibold" style={{ minWidth: 40, textAlign: "right" }}>
@@ -262,7 +272,7 @@ export default function AlertsPage() {
           scope={{ period: "window" }}
           subtitle={
             hourTotal
-              ? `${num(hourTotal)} alerte(s) apparue(s) sur ${windowLabel(hours)} · ${Math.round(
+              ? `${num(hourTotal)} alerte${pluralS(hourTotal)} apparue${pluralS(hourTotal)} sur ${windowLabel(hours)} · ${Math.round(
                   (100 * offHours) / hourTotal,
                 )} % hors heures ouvrées · survol : nombre par heure (GMT)`
               : `aucune alerte active apparue sur ${windowLabel(hours)}`
@@ -272,14 +282,15 @@ export default function AlertsPage() {
           <QueryBoundary
             query={hourly}
             compact
+            minHeight={64}
             empty={() => hourTotal === 0}
             emptyMessage="Aucune alerte apparue sur la période"
           >
             {() => <HourHeatmap data={hourRows} />}
           </QueryBoundary>
         </Panel>
-        <Panel title="Par outil" subtitle="alertes actives · clic pour filtrer" className="col-span-12 xl:col-span-4">
-          <QueryBoundary query={byTool} compact empty={(d) => !d?.length} emptyMessage="Aucune alerte">
+        <Panel scope={{ period: "live" }} title="Par outil" subtitle="alertes actives · clic pour filtrer" className="col-span-12 xl:col-span-4">
+          <QueryBoundary query={byTool} compact empty={(d) => !d?.length} emptyMessage="Aucune alerte active">
             {(rows) => {
               const max = Math.max(1, ...rows.map((row) => row.count));
               return (
@@ -316,7 +327,7 @@ export default function AlertsPage() {
         </Panel>
       </div>
 
-      <Panel
+      <Panel scope={{ period: "live" }}
         title="Recherche"
         flush
         bodyClassName=""
@@ -326,7 +337,7 @@ export default function AlertsPage() {
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
                 <span className="num" style={{ color: "var(--ink-2)" }}>
-                  {query.isPending ? "Chargement…" : query.isError ? "—" : num(query.data?.total, "0")}
+                  {query.isPending ? "Chargement…" : query.isError ? MISSING.loadFailed : num(query.data?.total, "0")}
                 </span>{" "}
                 {query.isPending || query.isError
                   ? ""

@@ -9,7 +9,7 @@ import { Badge } from "../components/ui/Badge";
 import { SearchField, Segmented, Toolbar } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
-import { dateTime, num } from "../lib/format";
+import { pluralS, dateTime, num } from "../lib/format";
 import { useInterventions } from "../hooks/queries";
 import { scopeLabel, useScopeStore } from "../store/scope";
 import { useAuthStore } from "../store/auth";
@@ -80,7 +80,7 @@ export default function InterventionsPage() {
       render: (o) =>
         o.ticket ? (
           <span className="text-[12px]">
-            <span className="num">{o.ticket.ref ?? "—"}</span>
+            <span className="num">{o.ticket.ref ?? "Sans référence"}</span>
             {o.ticket.title && (
               <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
                 {o.ticket.title}
@@ -88,7 +88,7 @@ export default function InterventionsPage() {
             )}
           </span>
         ) : (
-          <span style={{ color: "var(--ink-3)" }}>—</span>
+          <span style={{ color: "var(--ink-3)" }}>Aucun ticket rattaché</span>
         ),
     },
     {
@@ -134,7 +134,7 @@ export default function InterventionsPage() {
       width: 220,
       render: (o) => (
         <span className="num text-[12px]">
-          {dateTime(o.start)} → {o.end ? dateTime(o.end) : "—"}
+          {dateTime(o.start)} → {o.end ? dateTime(o.end) : "fin non planifiée"}
         </span>
       ),
     },
@@ -157,23 +157,23 @@ export default function InterventionsPage() {
       {isHome && <KpiRow />}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <Stat label="Interventions ouvertes" value={num(data?.counts?.open)} compact footer="instantané · iTop" />
-        <Stat
+        <Stat query={query} label="Interventions ouvertes" value={num(data?.counts?.open)} compact footer="instantané · iTop" />
+        <Stat query={query}
           label="Interventions non affectées"
           value={num(data?.counts?.unassigned)}
           color={data?.counts?.unassigned ? "var(--sev-high)" : undefined}
           compact
           footer="instantané · iTop"
         />
-        <Stat label="Clôturées (30 j)" value={num(data?.counts?.closed)} compact footer="30 j · iTop" />
+        <Stat query={query} label="Clôturées (30 j)" value={num(data?.counts?.closed)} compact footer="30 j · iTop" />
       </div>
 
-      <Panel title="Ordres de travail" flush>
+      <Panel scope={{ period: "live" }} title="Ordres de travail" flush>
         <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
-                <span className="num" style={{ color: "var(--ink-2)" }}>{num(rows.length)}</span> intervention(s)
+                <span className="num" style={{ color: "var(--ink-2)" }}>{num(rows.length)}</span> intervention{pluralS(rows.length)}
               </span>
             }
           >

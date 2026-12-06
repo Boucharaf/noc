@@ -8,6 +8,7 @@ import SideNav from "./SideNav";
 import TopBar from "./TopBar";
 import { PERMISSIONS, hasPermission, homeRoute } from "../../lib/permissions";
 import { useAuthStore } from "../../store/auth";
+import { rememberScope } from "../../store/scope";
 import { useHealth, useInterop } from "../../hooks/queries";
 import MonthView from "../../pages/MonthView";
 import { MONTH_ROUTES, usePeriodStore } from "../../store/ui";
@@ -43,10 +44,15 @@ const SCOPED_ROUTES = [
   "/equipements",
   "/performance",
   "/sla",
+  "/kpi",
 ];
 
 export default function AppShell() {
   const role = useAuthStore((s) => s.user?.role);
+  const username = useAuthStore((s) => s.user?.username);
+  // Dernier périmètre retenu par utilisateur, pour le bouton « Reprendre »
+  // de la barre (INC-30) — jamais rétabli d'office.
+  useEffect(() => rememberScope(username), [username]);
   const location = useLocation();
   const liveMonth = usePeriodStore((s) => s.isCurrentPeriod());
   const pastMonth = !liveMonth && MONTH_ROUTES.includes(location.pathname);

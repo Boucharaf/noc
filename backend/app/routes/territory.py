@@ -19,7 +19,8 @@ import logging
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import SEVERITIES
@@ -27,7 +28,7 @@ from app.db.session import get_db
 from app.dependencies.auth import get_current_user, require_role
 from app.models import User
 from app.routes.live import _one_of, _unavailable
-from app.services import geo_service, incident_service, live_service, search_service
+from app.services import audit_service, geo_service, incident_service, live_service, search_service
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,15 @@ router = APIRouter(prefix="/api", tags=["territoire et incidents"])
 
 # Mêmes rôles que l'ancien historique d'incidents (frontend : VIEW_INCIDENTS).
 _VIEW_INCIDENTS = ("directeur", "chef_noc", "technicien")
+# Rattacher un équipement à un ticket (AM-19) : l'exploitation, pas la
+# direction (frontend : LINK_TICKETS).
+_LINK_TICKETS = ("chef_noc", "technicien")
+
+
+class TicketLinkIn(BaseModel):
+    ticket_key: str = Field(min_length=3, max_length=300)
+    node_id: str = Field(min_length=1, max_length=300)
+    note: str | None = Field(None, max_length=500)
 
 Place = Annotated[str | None, Query(max_length=200)]
 Search = Annotated[str | None, Query(max_length=200)]
@@ -117,13 +127,14 @@ async def list_incidents(
     offset: int = Query(0, ge=0),
     organisation: Organisation = None,
     node_type: NodeType = None,
+    unlocated: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_VIEW_INCIDENTS)),
 ):
     try:
         return await incident_service.list_incidents(
             db, region, province, site, search, severity, status, limit, offset,
-            organisation=organisation, node_type=node_type,
+            organisation=organisation, node_type=node_type, unlocated=unlocated,
         )
     except live_service.SnapshotUnavailable as exc:
         raise _unavailable(exc) from exc
@@ -131,11 +142,19 @@ async def list_incidents(
 
 def _itop_unavailable(exc: incident_service.IncidentsUnavailable) -> HTTPException:
     logger.warning("Historique iTop indisponible : %s", exc.detail)
+    # Délai dépassé (INC-19) : dit tel quel ; les autres causes restent dans
+    # les journaux (elles peuvent contenir des détails techniques).
+    timed_out = "n'a pas répondu" in exc.detail
     return HTTPException(
         status_code=503,
         detail={
-            "error": "itop_unavailable",
-            "message": "iTop n'a pas pu fournir l'historique des incidents. Réessayer plus tard.",
+            "error": "itop_timeout" if timed_out else "itop_unavailable",
+            "message": (
+                f"{exc.detail[0].upper()}{exc.detail[1:]}. Les données SLA et incidents de la "
+                "période ne sont pas disponibles ; réessayer plus tard."
+                if timed_out
+                else "iTop n'a pas pu fournir l'historique des incidents. Réessayer plus tard."
+            ),
         },
     )
 
@@ -166,6 +185,46 @@ async def incident_history(
         raise _unavailable(exc) from exc
     except incident_service.IncidentsUnavailable as exc:
         raise _itop_unavailable(exc) from exc
+
+
+@router.post("/incidents/links")
+async def link_ticket(
+    body: TicketLinkIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_LINK_TICKETS)),
+):
+    """Rattache un ticket iTop sans CI exploitable à un équipement. Journalisé."""
+    try:
+        detail = await incident_service.link_ticket(
+            db, body.ticket_key, body.node_id, body.note, current_user
+        )
+    except live_service.SnapshotUnavailable as exc:
+        raise _unavailable(exc) from exc
+    except incident_service.LinkRefused as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    audit_service.record(
+        db, "incident.ci_linked", actor=current_user, target=body.ticket_key,
+        detail=detail, request=request,
+    )
+    return {"ticket_key": body.ticket_key, **detail}
+
+
+@router.delete("/incidents/links")
+async def unlink_ticket(
+    request: Request,
+    ticket_key: Annotated[str, Query(min_length=3, max_length=300)],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_LINK_TICKETS)),
+):
+    detail = incident_service.unlink_ticket(db, ticket_key)
+    if detail is None:
+        raise HTTPException(404, "Aucun rattachement saisi dans le NOC pour ce ticket")
+    audit_service.record(
+        db, "incident.ci_unlinked", actor=current_user, target=ticket_key,
+        detail=detail, request=request,
+    )
+    return {"ticket_key": ticket_key, **detail}
 
 
 @router.get("/incidents/{key:path}")

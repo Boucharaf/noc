@@ -77,9 +77,39 @@ contractuels iTop (SLT) suivent la même règle. Les **courbes** d'un
 l'ouverture, puis mises en cache. Si l'outil ne répond pas, l'écran le dit
 au lieu d'afficher zéro.
 
+## Périmètre et période : une seule barre de filtres
+
+Tous les tableaux de bord lisent le MÊME périmètre et la MÊME période, choisis
+dans la barre de filtres en haut de l'écran (`ScopeBar`, chapitre 8). Aucun
+écran n'a de filtre ni de période qui lui soit propre.
+
+| Filtre | Valeurs | Règle |
+|---|---|---|
+| Région › Province › Site | lieux du parc réel, avec leur nombre d'équipements | Province et Site désactivés tant que le niveau au-dessus n'est pas choisi ; changer de région efface province et site |
+| Site | recherche sans accents ni casse sur **tout** le parc, résultats groupés par région | choisir un site d'une autre province repositionne tout le chemin |
+| Organisation, Type | valeurs du parc ; le type est la catégorie normalisée (voir « Type, rôle et modèle ») | appliqués par le backend comme la localité |
+| Période | 6 h · 24 h · 7 j · 30 j · 90 j · 12 mois | pilote tous les blocs « sur une durée » : courbes, disponibilité, SLA, incidents, MTTA |
+
+- Chaque bloc porte une **pastille** « périmètre · période » : `instantané`
+  pour l'état à l'instant, la période choisie sinon, « cet équipement » ou le
+  nom du site quand le bloc porte sur un objet précis. Un bloc calculé par
+  localité seulement (bilans journaliers, journal) signale en orange
+  « org./type non appliqués » si ces filtres sont actifs.
+- Les données comptées **au jour près** (tickets iTop, journal historique) lisent
+  6 h comme 24 h ; leur libellé le dit (« 24 h »).
+- **Nouvelle connexion** : la barre repart de « Tout le réseau » et 24 h. Le
+  dernier périmètre de chaque utilisateur est retenu et n'est rétabli que sur
+  demande (bouton « Reprendre : … » de la barre).
+- **Badges du menu** : « périmètre / tout le réseau » (`0 / 228`) dès qu'un
+  filtre est actif ; « tout le réseau » seul sinon. Une ligne en bas du menu le
+  rappelle.
+
 ## Écran par écran
 
 Légende : ① collecte · ② journalier · ③ à la demande.
+
+Les mentions « 30 j » ci-dessous sont la période par défaut de l'écran SLA ;
+partout, c'est la **période de la barre** qui s'applique.
 
 ### Pilotage — Directeur (`/direction`)
 
@@ -131,7 +161,15 @@ d'acquittement) tel qu'il était au dernier cycle.
 | Panneau | Rythme |
 |---|---|
 | Carte, fil d'Ariane, disponibilité, équipements en panne, alertes, incidents par localité, fiche d'un site | ① |
-| Respect des SLA par localité (30 j) | ③ |
+| Respect des SLA par localité (période de la barre) | ③ |
+
+La **fiche d'un site** donne : état général (même règle que la carte), région,
+province, coordonnées GPS, équipements (dont hors service et en maintenance),
+parc en service, alertes (dont critiques), incidents iTop, structures. Énergie
+secteur/batterie, température du shelter, liaison PTP et contacts
+d'intervention sont affichés « Non disponible », avec la raison
+(`geo_service.SITE_FACILITIES`) : aucune source ne les publie aujourd'hui, et
+rien n'est estimé.
 
 ### Équipements et fiche d'équipement (`/equipements`)
 
@@ -141,17 +179,19 @@ d'acquittement) tel qu'il était au dernier cycle.
 | Dernières mesures (tuiles) | ① |
 | Fiche technique : inventaire, interfaces, disponibilité calculée par l'agence, hors service depuis, dernier démarrage | ① |
 | **Télémétrie (courbes)** | ③ — lue dans l'outil source |
-| Historique de disponibilité (7 j à 1 an) : disponibilité, temps hors service, pannes, durée moyenne d'une panne, MTBF, MTTR des alertes, frise des états, liens surveillés | ④ |
+| Historique de disponibilité (période de la barre) : disponibilité, temps hors service, pannes, durée moyenne d'une panne, MTBF, MTTR des alertes, frise des états, liens surveillés | ④ |
+| Bande d'état (une case par heure jusqu'à 7 j, 168 cases au plus au-delà) | ③ |
 | Organisation, dernière mesure | ① |
 
 ### Performance réseau (`/performance`)
 
 | Donnée | Rythme |
 |---|---|
-| Tuiles (disponibilité, latence, pertes, débits, CPU…) | ① — dernières valeurs |
-| Liens et interfaces, disponibilité calculée par l'agence | ① |
-| Courbe agrégée et classement | ③ — échantillon d'au plus 50 équipements |
-| Les moins disponibles sur la durée (équipements ou liens, 7 j à 1 an) | ④ |
+| Tuiles (parc en service, latence p95, pertes, débit entrant / sortant, utilisation, CPU, mémoire, disque) | ① — dernières valeurs ; un clic ouvre l'écran sur la mesure (`?mesure=`) |
+| Liens et interfaces, capacité installée **et** capacité utilisée, disponibilité calculée par l'agence | ① |
+| Courbe agrégée (multi-séries : entrant + sortant, latence + gigue ; période précédente), classement p95 | ③ — échantillon d'au plus 50 équipements |
+| Liens surveillés hors service, liens les plus chargés | ① |
+| Les moins disponibles sur la durée (équipements ou liens) | ④ |
 
 ### SLA & disponibilité (`/sla`)
 
@@ -159,7 +199,7 @@ d'acquittement) tel qu'il était au dernier cycle.
 |---|---|
 | Respect des SLA, évolution par semaine, délais de résolution, par localité, par gravité | ③ |
 | Incidents à risque | ① |
-| MTTA des alertes | ④ — acquittements des 30 derniers jours, alertes closes comprises ; ① (alertes actives) tant que le journal n'en a aucun |
+| MTTA des alertes | ④ — acquittements de la période de la barre, alertes closes comprises ; ① (alertes actives) tant que le journal n'en a aucun |
 | Contrat iTop (SLT) | ③ |
 | Objectifs du NOC | Base du NOC, modifiés à la main |
 
@@ -221,6 +261,10 @@ Moyenne de (premier acquittement − ouverture) pour les alertes techniques
 acquittées sur la période, closes ou non (`availability_service.alert_response`).
 Un acquittement sans date connue (`undated`) n'est pas compté ; une alerte non
 acquittée non plus. `alerts_mtta_basis` dit sur quoi repose le chiffre.
+
+La fenêtre est la **période de la barre** : `GET /overview?mtta_days=` (1 à 365,
+30 par défaut pour les écrans qui ne la passent pas), et le KPI-05 du catalogue
+suit la période évaluée. `alerts_mtta_days` rappelle la fenêtre utilisée.
 
 ### Disponibilité des outils
 
@@ -287,7 +331,9 @@ La gravité d'un ticket vient de sa **priorité iTop** (1 critique, 2 majeure,
 La **grille de l'agence** (tableau Direction) compare ces valeurs à des
 cibles fixées dans `frontend/src/components/domain/IncidentInsights.jsx` :
 conforme si la cible est tenue, « à surveiller » si l'écart reste dans 10 %
-de la cible (au moins une unité), non conforme au-delà.
+de la cible (au moins une unité), non conforme au-delà. Les cibles en nombre
+de tickets sont définies **pour 30 jours** : sur une autre période, la ligne
+affiche la valeur de la période mais « cible sur 30 j » au lieu d'un verdict.
 
 | Indicateur | Cible |
 |---|---|
@@ -307,15 +353,103 @@ de la cible (au moins une unité), non conforme au-delà.
 
 | Indicateur | Définition |
 |---|---|
-| Moyennes du parc (latence, pertes, CPU…) | dernière valeur de chaque équipement qui mesure la métrique, chaque équipement compté une fois ; le nombre d'équipements mesurés est affiché |
+| Moyennes du parc (pertes, débits, CPU, mémoire, disque) | dernière valeur de chaque équipement qui mesure la métrique, chaque équipement compté une fois ; le nombre d'équipements mesurés est affiché |
+| **Latence p95** (KPI-19) | 95e percentile des dernières latences du périmètre ; la moyenne reste publiée (`avg_latency_ms`) mais n'est plus affichée en tuile |
+| **Gigue** (KPI-21) | écart absolu entre deux mesures de latence successives d'un équipement (RFC 3550), daté de la seconde ; une seule mesure ne donne aucune gigue, et non une gigue nulle (`metrics_service._jitter_points`) |
+| **Utilisation de la bande passante** (KPI-22) | débit du sens le plus chargé ÷ capacité installée du **même** équipement ; calculée seulement là où les deux sont connus (débit : Zabbix, Centreon ; capacité : NetXMS) |
+| **Capacité utilisée** | somme, sur ces mêmes équipements, du débit du sens le plus chargé ; affichée à côté de la capacité installée, jamais extrapolée au parc |
 | Courbe réseau | échantillon stable d'au plus 50 équipements, moyenné par minute et par équipement, puis entre équipements |
+| Classement | p95 sur la période pour une mesure où « plus haut est pire », moyenne pour la disponibilité ; chaque ligne est colorée aux seuils de **sa** classe de liaison |
 | **Liens surveillés actifs** | interfaces que NetXMS attend actives et qui le sont ÷ interfaces attendues actives |
 | Interfaces activées actives | interfaces activées par l'administrateur qui transmettent ÷ interfaces activées (ports libres compris) |
-| Capacité active | somme des débits nominaux des interfaces actives |
+| Capacité installée | somme des débits nominaux des interfaces actives |
+| Liens hors service | liens surveillés (NetXMS) à l'état `down`, un par un, les plus gros d'abord (`GET /network/links`) |
+| Liens les plus chargés | utilisation par **équipement** : les outils publient le débit par équipement, pas par interface |
 | Disponibilité calculée par l'agence | moyenne des attributs NetXMS `perAvailability`, `mttr`, `mtbf`, `NumFailures`, calculés par un script de l'agence, sur les équipements qui les portent |
 
-Le **taux d'utilisation de la bande passante** n'est pas calculé : le débit
-nominal des interfaces est connu, mais pas leur trafic dans le même cycle.
+Un équipement dont l'état des liens n'est pas mesuré (non supervisé, ou NetXMS
+sans réponse) est **exclu et compté à part** : jamais « 0 lien en panne ».
+
+Le **taux d'erreurs d'interface** en % n'est pas calculé (KPI-23) : les outils
+publient des nombres d'erreurs, pas le nombre de paquets transmis.
+
+Un graphique vide dit pourquoi (`history_status` de `/network/series`) :
+
+| Statut | Message | Sens |
+|---|---|---|
+| `not_published` | Mesure non publiée | aucun équipement du périmètre n'est vu par un outil qui publie cette mesure |
+| `building` | Historique en construction | la mesure est publiée, mais les outils n'en ont pas encore d'historique sur la période |
+| `partial` | bandeau « Historique en construction » | les mesures couvrent moins de la moitié de la période |
+| `source_error` | Historique indisponible | les outils sources n'ont pas répondu |
+
+#### Seuils de performance
+
+Proposés par l'agence, **à valider par les responsables techniques**. Deux
+bornes « orange, rouge » : vert sous l'orange, rouge au-delà du rouge. Ils
+dépendent de la **classe de liaison**, tirée du rôle normalisé de
+l'équipement : « Faisceau hertzien » → radio, « Terminal VSAT » → vsat, tout
+le reste → fibre / LAN. Les valeurs radio et VSAT sont des points de départ, à
+confirmer sur les mesures réelles.
+
+| Mesure | Fibre / LAN | Faisceau hertzien | VSAT |
+|---|---|---|---|
+| Latence p95 | 50 / 150 ms | 80 / 200 ms | 700 / 1 000 ms |
+| Pertes | 0,5 / 2 % | 1 / 3 % | 1 / 3 % |
+| Gigue | objectif < 30 ms | < 30 ms | < 50 ms |
+| Utilisation bande passante | 70 / 85 % | idem | idem |
+| CPU, mémoire, disque | 80 / 90 % | idem | idem |
+
+Réglage : `THRESHOLD_<MESURE>="orange,rouge"` pour la valeur par défaut,
+`THRESHOLD_<MESURE>_<CLASSE>` pour une classe (`RADIO`, `VSAT`), par exemple
+`THRESHOLD_LATENCY_MS_VSAT="700,1000"`. Une valeur invalide (rouge sous
+l'orange) est ignorée. Le backend les publie dans `/overview`
+(`metric_thresholds`) ; le frontend n'a que des valeurs de repli
+(`lib/vocabulary.js`, `METRIC_BANDS`).
+
+### Couleur d'une zone (carte, fiche site)
+
+Une seule règle, `zoneMeta` (`lib/vocabulary.js`), sur le verdict du backend
+(`formulas.zone_state`) — le **pire état** prime sur la moyenne :
+
+| État | Couleur | Condition |
+|---|---|---|
+| Panne en cours / Alerte critique en cours | rouge | au moins un équipement hors service ou une alerte critique confirmée |
+| Non supervisé | gris | aucun équipement supervisé |
+| Nominal / Dégradé / Critique | vert / orange / rouge | seuils du parc en service (`FLEET_THRESHOLDS`) |
+
+Les tickets iTop n'entrent **jamais** dans la couleur : leur absence ne prouve
+pas qu'un site fonctionne. En mode « Incidents », « Alertes » ou « Hors
+service », une zone à 0 est grise (neutre), pas verte. Au niveau du site, les
+équipements sont colorés selon leur état, et la légende l'indique. Les points
+proches sont **regroupés** (`MapClusters.jsx`) en une pastille qui porte leur
+nombre et la couleur du **pire** d'entre eux ; un clic zoome ; les équipements
+d'un même site sont disposés en couronne.
+
+### Type, rôle et modèle d'un équipement
+
+Normalisés par le collecteur (`collector/curate.py`, `normalize.classify_type`)
+en trois champs distincts :
+
+| Champ | Valeurs | Origine |
+|---|---|---|
+| Type | Hôte · Équipement réseau · Serveur · Machine virtuelle ; Onduleur, Imprimante, Stockage, Poste de travail pour le matériel hors de ces catégories | type publié par l'outil, sinon déduit (voir ci-dessous) |
+| Rôle | Routeur · Commutateur · Pare-feu · Borne Wi-Fi · Faisceau hertzien · Terminal VSAT | type publié (« Router », « Routeur de site (fibre) »), sinon nom SITE-RÔLE-NN, sinon famille du modèle |
+| Modèle | référence matérielle | inventaire de l'outil, ou « type » qui était en fait un modèle (« 7750 SR-7 », « Wavence UBT-SA ») |
+
+- Un libellé libre qui **commence** par un rôle est reconnu (« Commutateur de
+  distribution »).
+- Familles de modèles reconnues : Cisco `WS-C`, `C1300`, Catalyst
+  (commutateur) ; `ASR`, `ISR`, `CISCO29xx/39xx`, MikroTik `CCR`, Nokia
+  `7705 SAR` / `7750 SR` (routeur) ; Nokia Wavence (faisceau hertzien) ;
+  FortiGate, ASA (pare-feu) ; VirtualBox, VMware, KVM, Hyper-V (machine
+  virtuelle) ; PowerEdge, ProLiant (serveur).
+- Un type **déduit** du nom ou du modèle est marqué comme tel (« * » dans
+  l'inventaire) et ne compte pas dans « Inventaire complet ».
+- Le nom ou le modèle ne **contredit jamais** un type déclaré : `PA-SW-03`
+  déclaré serveur reste un serveur, sans rôle « Commutateur ».
+- Un modèle qui ne dit rien (« V2 ») laisse l'équipement sans type.
+- La convention SITE-RÔLE-NN (`NODE_NAME_PATTERN`) est **contrôlée**, pas
+  appliquée : le nombre de noms non conformes est publié (Qualité des données).
 
 ## Cas particuliers
 

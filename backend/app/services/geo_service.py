@@ -17,18 +17,101 @@ ALERTES ET INCIDENTS. Les ALERTES viennent des outils de supervision
 (Zabbix, Centreon, NetXMS, Nagios, NSP). Les INCIDENTS viennent d'iTop, et
 d'iTop seulement. Les deux sont rattachés à l'équipement par la même règle :
 la référence source, puis le nom technique quand aucune référence commune
-n'existe.
+n'existe. Pour un ticket, `locate_ticket` est la SEULE règle (file en cours,
+fiche, historique, SLA) : rattachement saisi dans le NOC, puis chacun de ses
+CI iTop, puis l'équipement cité dans son titre.
 """
 from __future__ import annotations
 
+import logging
+import time
 from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
+from datetime import datetime, timezone
+
+from integrations import formulas
 from app.services import live_service, node_service
 from integrations.normalize import locality_key
 
+logger = logging.getLogger(__name__)
+
 LEVELS = ("region", "province", "site", "node")
+
+# Rattachements saisis dans le NOC (ops_ticket_link), relus au plus toutes les
+# 15 s : un lien posé sur un autre processus est visible partout sous peu.
+_LINKS_TTL_S = 15.0
+_links_cache: tuple[float, dict[str, dict]] | None = None
+
+
+def ticket_links(db: Session) -> dict[str, dict]:
+    """Rattachements manuels, par clé de ticket (« itop:<id> »)."""
+    global _links_cache
+    if db is None:
+        return {}
+    now = time.monotonic()
+    if _links_cache is not None and now - _links_cache[0] < _LINKS_TTL_S:
+        return _links_cache[1]
+    from app.models import TicketLink
+
+    try:
+        rows = db.query(TicketLink).all()
+    except Exception as exc:  # noqa: BLE001 — base absente : aucun lien, mais visible
+        logger.warning("Rattachements manuels illisibles : %s", exc)
+        return _links_cache[1] if _links_cache else {}
+    links = {
+        row.ticket_key: {
+            "node_id": row.node_id,
+            "node_name": row.node_name,
+            "note": row.note,
+            "created_by": row.created_by,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in rows
+    }
+    _links_cache = (now, links)
+    return links
+
+
+def invalidate_ticket_links() -> None:
+    global _links_cache, _snapshot_cache
+    _links_cache = None
+    _snapshot_cache = None
+
+
+def locate_ticket(index: "NodeIndex", key: str, cis: list[dict] | None,
+                  links: dict[str, dict] | None = None,
+                  node_ref: str | None = None, node_name: str | None = None
+                  ) -> tuple[dict | None, str | None]:
+    """Équipement d'un ticket iTop, et d'où vient le rattachement.
+
+    Ordre : CI lié dans iTop (TOUS les CI du ticket, pas le seul premier :
+    le premier est souvent une application ou un contrat), puis lien saisi
+    dans le NOC, puis équipement cité dans le titre. Source : « ci »,
+    « manual », « title » ou None (non localisé).
+    """
+    cis = list(cis or [])
+    if not cis and (node_ref or node_name):
+        cis = [{"ref": node_ref, "name": node_name}]
+    for ci in cis:
+        if ci.get("from_title"):
+            continue
+        node = index.find("itop", ci.get("ref"), ci.get("name"))
+        if node is not None:
+            return node, "ci"
+    link = (links or {}).get(key)
+    if link:
+        node = index.by_id.get(link["node_id"]) or index.find(None, None, link.get("node_name"))
+        if node is not None:
+            return node, "manual"
+    for ci in cis:
+        if not ci.get("from_title"):
+            continue
+        node = index.find("itop", ci.get("ref"), ci.get("name"))
+        if node is not None:
+            return node, "title"
+    return None, None
 
 UNKNOWN = {
     "region": "Région non renseignée",
@@ -202,7 +285,11 @@ async def snapshot(db: Session) -> tuple[list[dict], list[dict], list[dict], Nod
     raw_nodes = await live_service.get_nodes()
     raw_records = await live_service.get_alerts()
     windows = await node_service.active_windows()
-    signature = tuple((window["key"], window.get("end")) for window in windows)
+    links = ticket_links(db)
+    signature = (
+        tuple((window["key"], window.get("end")) for window in windows),
+        tuple(sorted((key, link["node_id"]) for key, link in links.items())),
+    )
     cached = _snapshot_cache
     if (
         cached is not None
@@ -217,16 +304,26 @@ async def snapshot(db: Session) -> tuple[list[dict], list[dict], list[dict], Nod
     alerts: list[dict] = []
     incidents: list[dict] = []
     for record in raw_records:
-        node = index.find(record.get("tool"), record.get("node_ref"), record.get("node_name"))
+        key = f"{record['tool']}:{record['ref']}"
+        is_ticket = record.get("kind") == "itsm_ticket" or record.get("tool") == INCIDENT_TOOL
+        link_source = None
+        if is_ticket:
+            node, link_source = locate_ticket(
+                index, key, (record.get("details") or {}).get("cis"), links,
+                record.get("node_ref"), record.get("node_name"),
+            )
+        else:
+            node = index.find(record.get("tool"), record.get("node_ref"), record.get("node_name"))
         enriched = {
             **record,
-            "key": f"{record['tool']}:{record['ref']}",
+            "key": key,
+            "link_source": link_source,
             "node_key": node["id"] if node else None,
             "site": node.get("site") if node else None,
             "province": node.get("province") if node else None,
             "region": node.get("region") if node else None,
         }
-        if record.get("kind") == "itsm_ticket" or record.get("tool") == INCIDENT_TOOL:
+        if is_ticket:
             incidents.append(enriched)
         else:
             alerts.append(enriched)
@@ -303,7 +400,8 @@ def kpis(nodes: list[dict], alerts: list[dict], incidents: list[dict]) -> dict:
     states: dict[str, int] = defaultdict(int)
     for node in nodes:
         states[node.get("state") or "unknown"] += 1
-    measured = states["up"] + states["degraded"] + states["down"]
+    measured = formulas.supervised_count(states)
+    critical = sum(1 for a in alerts if a.get("severity") == "critical")
     coordinates = [
         (float(node["latitude"]), float(node["longitude"]))
         for node in nodes
@@ -318,10 +416,12 @@ def kpis(nodes: list[dict], alerts: list[dict], incidents: list[dict]) -> dict:
         "maintenance": states["maintenance"],
         "unknown": states["unknown"],
         "supervised": measured,
-        "unsupervised": states["unknown"] + states["silent"],
-        "availability_pct": round(100.0 * states["up"] / measured, 2) if measured else None,
+        "unsupervised": formulas.unsupervised_count(states),
+        "zone_state": formulas.zone_state(states["down"], critical, measured),
+        "computed_at": datetime.now(timezone.utc).isoformat(),
+        "availability_pct": formulas.in_service_pct(states),
         "alerts": len(alerts),
-        "alerts_critical": sum(1 for a in alerts if a.get("severity") == "critical"),
+        "alerts_critical": critical,
         "alerts_unacknowledged": sum(1 for a in alerts if not a.get("acknowledged")),
         "incidents": len(incidents),
         "incidents_critical": sum(1 for i in incidents if i.get("severity") == "critical"),
@@ -338,6 +438,19 @@ def kpis(nodes: list[dict], alerts: list[dict], incidents: list[dict]) -> dict:
         ),
         "located_nodes": len(coordinates),
     }
+
+
+async def mask_unread(rows: list[dict]) -> None:
+    """Décomptes d'une source jamais lue : None (« — »), jamais 0."""
+    hidden = []
+    if await live_service.never_read("alerts", ("itop",)):
+        hidden += ["incidents", "incidents_critical", "incidents_unassigned"]
+    if await live_service.never_read("alerts", live_service.ALERT_TOOLS):
+        hidden += ["alerts", "alerts_critical", "alerts_unacknowledged"]
+    for row in rows:
+        for field in hidden:
+            if field in row:
+                row[field] = None
 
 
 def _child_level(region: str | None, province: str | None, site: str | None) -> str:
@@ -392,6 +505,8 @@ async def breakdown(
                     "ip": node.get("ip"),
                     "state": node.get("state"),
                     "node_type": node.get("node_type"),
+                    "role": node.get("role"),
+                    "model": node.get("model"),
                     "tools": sorted((node.get("sources") or {}).keys()),
                     "latitude": node.get("latitude"),
                     "longitude": node.get("longitude"),
@@ -443,10 +558,15 @@ async def breakdown(
             )
         )
 
+    totals = kpis(scoped, scoped_alerts, scoped_incidents)
+    for row in rows:
+        if "nodes" in row:
+            row["nodes_share_pct"] = formulas.ratio_pct(row["nodes"], totals["nodes"], 1)
+    await mask_unread([totals, *rows])
     return {
         "scope": {"region": region, "province": province, "site": site, "search": search},
         "level": level,
-        "totals": kpis(scoped, scoped_alerts, scoped_incidents),
+        "totals": totals,
         "rows": rows,
         "snapshot_age_s": await live_service.snapshot_age_s(),
         "stale": await live_service.is_stale(),
@@ -495,7 +615,12 @@ async def options(db: Session) -> dict:
         # INC-35 / AM-31 : un même site écrit de plusieurs façons dans les
         # outils (« Zôrgho » / « Zorgho »). Signalé pour être corrigé à la
         # source — le NOC ne réécrit pas le référentiel de l'agence.
-        "site_spelling_variants": spelling_variants(node.get("site") for node in nodes),
+        # Le collecteur les a déjà réunies à l'affichage (collector/curate.py).
+        "site_spelling_variants": (
+            (await live_service.cleanup_report()).get("site_spellings")
+            or spelling_variants(node.get("site") for node in nodes)
+        ),
+        "test_sites": (await live_service.cleanup_report()).get("test_sites"),
     }
 
 
@@ -525,6 +650,28 @@ def _counted(values) -> list[dict]:
     return [{"name": name, "nodes": counts[name]} for name in sorted(counts, key=str.lower)]
 
 
+# Fiche site (AM-14, KPI-25) : ce que l'agence attend d'une fiche, et pourquoi
+# chaque rubrique est vide tant qu'aucune source ne la publie. Une valeur
+# manquante n'est JAMAIS remplacée par une estimation.
+SITE_FACILITIES = (
+    ("power", "Énergie secteur / batterie",
+     "aucune source branchée (capteurs ou SNMP des équipements d'énergie)"),
+    ("temperature", "Température du shelter",
+     "aucune source branchée (sonde du shelter)"),
+    ("ptp", "Liaison PTP",
+     "non publiée par les outils (lien radio non déclaré dans l'inventaire)"),
+    ("contacts", "Contacts d'intervention",
+     "non collectés depuis iTop (contacts du lieu)"),
+)
+
+
+def site_facilities() -> list[dict]:
+    return [
+        {"key": key, "label": label, "value": None, "available": False, "missing": why}
+        for key, label, why in SITE_FACILITIES
+    ]
+
+
 async def site_detail(db: Session, site: str) -> dict | None:
     """Fiche d'un site : indicateurs, position, équipements, alertes, incidents."""
     nodes, alerts, incidents, _index = await snapshot(db)
@@ -534,14 +681,17 @@ async def site_detail(db: Session, site: str) -> dict | None:
     ids = {node["id"] for node in members}
     site_alerts = _records_in(alerts, ids)
     site_incidents = _records_in(incidents, ids)
+    site_kpis = kpis(members, site_alerts, site_incidents)
+    await mask_unread([site_kpis])
     first = members[0]
     return {
         "site": site,
         "province": first.get("province"),
         "region": first.get("region"),
         "organisations": sorted({n["organisation"] for n in members if n.get("organisation")}),
-        "kpis": kpis(members, site_alerts, site_incidents),
+        "kpis": site_kpis,
         "nodes": (await breakdown(db, site=site))["rows"],
         "alerts": sorted(site_alerts, key=lambda a: a.get("since") or "", reverse=True)[:50],
         "incidents": sorted(site_incidents, key=lambda i: i.get("since") or "", reverse=True)[:50],
+        "facilities": site_facilities(),
     }

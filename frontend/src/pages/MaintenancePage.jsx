@@ -8,7 +8,7 @@ import { Badge } from "../components/ui/Badge";
 import { SearchField, Segmented, Toolbar } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
-import { dateTime, duration, num } from "../lib/format";
+import { pluralS, dateTime, duration, num, MISSING } from "../lib/format";
 import { CHANGE_STATUS, changeStatusMeta } from "../lib/itop";
 import { useMaintenanceWindows } from "../hooks/queries";
 import { scopeLabel, useScopeStore } from "../store/scope";
@@ -167,7 +167,7 @@ export default function MaintenancePage() {
       header: "Statut",
       width: 120,
       render: (w) => {
-        if (!w.status) return <span style={{ color: "var(--ink-3)" }}>—</span>;
+        if (!w.status) return <span style={{ color: "var(--ink-3)" }}>{MISSING.notProvided}</span>;
         const meta = changeStatusMeta(w.status);
         return <Badge color={meta.color}>{meta.label}</Badge>;
       },
@@ -217,7 +217,7 @@ export default function MaintenancePage() {
         ) : (
           <span className="text-[12px]" style={{ color: "var(--sev-medium)" }}>
             {w.cis?.length
-              ? `${num(w.cis.length)} CI non retrouvé(s) dans la supervision`
+              ? `${num(w.cis.length)} CI non retrouvé${pluralS(w.cis.length)} dans la supervision`
               : "aucun CI rattaché"}
           </span>
         ),
@@ -227,7 +227,7 @@ export default function MaintenancePage() {
       header: "Responsable",
       width: 150,
       render: (w) =>
-        [w.agent, w.team].filter(Boolean).join(" · ") || <span style={{ color: "var(--ink-3)" }}>—</span>,
+        [w.agent, w.team].filter(Boolean).join(" · ") || <span style={{ color: "var(--ink-3)" }}>Non affectée</span>,
     },
   ];
 
@@ -242,14 +242,14 @@ export default function MaintenancePage() {
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Stat
+        <Stat query={query}
           label="En cours"
           value={num(data?.counts?.active)}
           color={data?.counts?.active ? "var(--state-maintenance)" : undefined}
         />
-        <Stat label="À venir" value={num(data?.counts?.upcoming)} />
-        <Stat label="Terminées (30 j)" value={num(data?.counts?.past)} />
-        <Stat
+        <Stat query={query} label="À venir" value={num(data?.counts?.upcoming)} />
+        <Stat query={query} label="Terminées (30 j)" value={num(data?.counts?.past)} />
+        <Stat query={query}
           label="Équipements en maintenance"
           value={num(data?.nodes_in_maintenance)}
           hint="neutralisés dans les KPI"
@@ -257,17 +257,17 @@ export default function MaintenancePage() {
       </div>
 
       {rows.length > 0 && (
-        <Panel title="Frise" subtitle="trait rouge : maintenant · bord pointillé : fin non bornée">
+        <Panel scope={{ period: "live" }} title="Frise" subtitle="trait rouge : maintenant · bord pointillé : fin non bornée">
           <MaintenanceTimeline windows={rows} />
         </Panel>
       )}
 
-      <Panel title="Fenêtres" flush>
+      <Panel scope={{ period: "live" }} title="Fenêtres" flush>
         <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
-                <span className="num" style={{ color: "var(--ink-2)" }}>{num(rows.length)}</span> maintenance(s)
+                <span className="num" style={{ color: "var(--ink-2)" }}>{num(rows.length)}</span> maintenance{pluralS(rows.length)}
               </span>
             }
           >

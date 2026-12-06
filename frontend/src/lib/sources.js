@@ -23,21 +23,12 @@ export const SOURCE_DEPENDENCIES = {
   links: ["netxms"],
 };
 
-/** Ce qu'une source en erreur rend incomplet, pour le bandeau de situation. */
-const IMPACT = {
-  itop: "incidents et SLA",
-  zabbix: "mesures et alertes",
-  centreon: "mesures et alertes",
-  netxms: "états, alertes et liens",
-  nagios: "états et alertes",
-  nsp: "états et alertes",
-};
-
-/** Un outil configuré qui ne fournit pas de données fraîches. */
-export function isFailing(tool) {
-  if (!tool || tool.not_configured) return false;
-  return Boolean(tool.never_collected || !tool.reachable || tool.stale || tool.data_until);
-}
+/**
+ * Source qui ne fournit pas de données complètes et fraîches. Verdict du
+ * backend (interop_service.source_state) : aucun écran ne le recalcule, sinon
+ * l'état d'une source change d'une page à l'autre.
+ */
+export const isFailing = (tool) => Boolean(tool?.failing);
 
 /** Outils en erreur parmi ceux dont dépend un indicateur. */
 export function failingFor(tools, dependency) {
@@ -56,8 +47,12 @@ export function toolNames(tools) {
 export function sourcesSentence(tools) {
   const failing = (tools ?? []).filter(isFailing);
   if (!failing.length) return null;
-  const impacts = [...new Set(failing.map((tool) => IMPACT[tool.tool]).filter(Boolean))];
-  return `${failing.length} source(s) en erreur ou à l'arrêt : ${toolNames(failing)}${
-    impacts.length ? ` → ${impacts.join(", ")} incomplets` : ""
+  const impacts = [...new Set(failing.flatMap((tool) => tool.kpis ?? []))];
+  const shown = impacts.slice(0, 4).join(", ").toLowerCase();
+  const detail = failing.map((tool) => `${toolLabel(tool.tool)} (${tool.state_label})`).join(", ");
+  return `${failing.length} source${failing.length > 1 ? "s" : ""} en défaut : ${detail}${
+    impacts.length
+      ? ` → indicateurs incomplets : ${shown}${impacts.length > 4 ? ` et ${impacts.length - 4} autre${impacts.length > 5 ? "s" : ""}` : ""}`
+      : ""
   }`;
 }

@@ -1,12 +1,13 @@
 import { Modal } from "../ui/Overlay";
 import { NodeStateBadge, SeverityBadge } from "../ui/Badge";
+import { TERMS, glossaryEntry } from "../../lib/glossary";
 
 // Règle de chaque état (AM-25, INC-04) : ce qu'il faut pour l'afficher.
 const STATE_RULES = [
   ["up", "un outil a observé l'équipement récemment et il répond. Jamais déduit de la seule absence d'alerte."],
   ["degraded", "il répond, avec des anomalies (pertes, service en défaut)."],
   ["down", "un outil confirme qu'il est injoignable."],
-  ["unknown", "aucune observation récente (outil muet, CMDB seule, états contradictoires). Ni en service, ni en panne : compté à part."],
+  ["unknown", "aucune observation récente (outil sans réponse, CMDB seule, états contradictoires). Ni en service, ni hors service : compté à part."],
   ["maintenance", "couvert par une maintenance planifiée : exclu des taux."],
 ];
 
@@ -20,28 +21,26 @@ const STATE_RULES = [
 const MEANING = [
   ["var(--state-up)", "Vert", "Tout va bien : normal, dans les délais, objectif tenu."],
   ["var(--sev-medium)", "Orange", "À surveiller : perturbé, proche du seuil, en attente."],
-  ["var(--sev-critical)", "Rouge", "Action requise : en panne, critique, hors délai."],
+  ["var(--sev-critical)", "Rouge", "Action requise : hors service, critique, hors délai."],
   ["var(--state-maintenance)", "Violet", "Maintenance planifiée (iTop ou Zabbix) : coupure voulue, exclue des indicateurs."],
   ["var(--ink-3)", "Gris", "Pas de donnée : non collecté, inconnu, sans objectif."],
 ];
 
+// Conventions de lecture de l'interface. Les définitions des indicateurs et
+// des termes techniques ne sont PAS ici : elles sont lues dans le glossaire
+// (lib/glossary.js), le même texte que les « ? » des écrans.
 const GLOSSARY = [
   ["Incident", "Ticket ouvert dans iTop : une prise en charge, avec un responsable et un délai. Les incidents ne viennent que d'iTop."],
   ["Alerte", "Signal technique d'un outil de supervision (Zabbix, Centreon, NetXMS, Nagios, NSP). Elle explique un incident, elle n'en est pas un."],
-  ["Parc en service", "À l'instant : équipements en service ÷ équipements supervisés. Maintenance et non supervisés sont comptés à part."],
-  ["Disponibilité", "Sur une période : temps où l'équipement répond (en service ou perturbé) ÷ temps supervisé, pondéré par équipement."],
-  ["Non supervisé", "Aucune observation récente : état inconnu. Jamais compté en panne, jamais dans le dénominateur des taux."],
-  ["Inconnu", "Rien ne remonte sur l'équipement : on ne sait pas s'il marche. Compté à part (non supervisé), jamais comme une panne."],
   ["À revoir", "Alerte active depuis plus de 30 jours sans acquittement : équipement retiré ou alerte oubliée."],
-  ["Perturbé", "L'équipement répond, mais avec des anomalies : pertes de paquets, service en défaut."],
   ["Gravité d'une alerte", "Affichée telle que l'outil la classe (« Désastre », « Majeure »…) ; la couleur suit l'échelle commune."],
-  ["TTO", "Délai de prise en charge : de l'ouverture du ticket à son affectation à un agent."],
-  ["TTR", "Délai de résolution : de l'ouverture du ticket à sa résolution."],
-  ["SLA", "Engagement de délai par gravité. « Respect » = part des incidents résolus dans leur délai."],
   ["Mini-courbe", "Évolution sur la période choisie dans la barre de filtres."],
   ["Pastille « Balé · 30 j »", "Périmètre et période appliqués au bloc ; « instantané » = l'état à cet instant."],
   ["Repère sur une jauge", "L'objectif à atteindre (ou à ne pas dépasser)."],
 ];
+
+// Indicateurs clés à côté des termes : les deux mesures de disponibilité.
+const LEXICON_EXTRA = ["Parc en service", "Disponibilité"];
 
 export default function LegendModal({ open, onClose }) {
   return (
@@ -97,10 +96,39 @@ export default function LegendModal({ open, onClose }) {
             ))}
           </dl>
           <p className="text-[12px] mt-2" style={{ color: "var(--ink-3)" }}>
-            Le « ? » à côté d'un indicateur en donne la définition au survol.
+            Le « ? » à côté d&apos;un indicateur ou d&apos;un terme souligné s&apos;ouvre au survol ou
+            au clavier : définition, calcul, source, période et dernière mise à jour.
           </p>
         </section>
       </div>
+
+      <section className="mt-4">
+        <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] mb-1.5" style={{ color: "var(--ink-3)" }}>
+          Termes techniques et indicateurs clés
+        </h3>
+        <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2 text-[12px]">
+          {[...LEXICON_EXTRA.map((label) => [label, glossaryEntry(label)]), ...TERMS.map((entry) => [entry.term, entry])]
+            .filter(([, entry]) => entry)
+            .map(([name, entry]) => (
+              <div key={name}>
+                <dt className="font-semibold">{name}</dt>
+                <dd style={{ color: "var(--ink-2)" }}>
+                  {entry.definition}
+                  {entry.formula && (
+                    <span className="block" style={{ color: "var(--ink-3)" }}>
+                      Calcul : {entry.formula}
+                    </span>
+                  )}
+                  {entry.example && (
+                    <span className="block" style={{ color: "var(--ink-3)" }}>
+                      Exemple : {entry.example}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            ))}
+        </dl>
+      </section>
     </Modal>
   );
 }

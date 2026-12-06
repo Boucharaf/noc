@@ -324,6 +324,26 @@ def send_email(
         )
 
 
+def send_password_changed_email(address: str, name: str) -> bool:
+    """Avis au titulaire : son mot de passe vient d'être réinitialisé. Rend
+    False (et journalise) sans bloquer la réinitialisation."""
+    if not SMTP_HOST:
+        return False
+    text = (
+        f"Bonjour {name},\n\n"
+        "Le mot de passe de votre compte NOC vient d'être réinitialisé, et toutes vos "
+        "sessions ont été fermées.\n\nSi vous n'êtes pas à l'origine de ce changement, "
+        "prévenez immédiatement le Chef NOC ou le support.\n"
+    )
+    try:
+        _deliver("NOC ANPTIC — mot de passe modifié",
+                 f"<p>{html.escape(text).replace(chr(10), '<br>')}</p>", text, [address])
+        return True
+    except Exception:  # noqa: BLE001
+        logger.exception("Avis de changement de mot de passe non envoyé")
+        return False
+
+
 def send_password_reset_email(address: str, name: str, link: str, minutes: int) -> bool:
     """Courriel de réinitialisation du mot de passe. Rend False (et
     journalise) si l'envoi échoue : la route répond la même chose dans tous
@@ -518,7 +538,7 @@ def notify_burst(alerts: list[dict]) -> None:
         for a in claimed[:50]
     ]
     if count > 50:
-        lines.append(f"… et {count - 50} autre(s), voir le NOC.")
+        lines.append(f"… et {count - 50} autre{"s" if count > 51 else ""}, voir le NOC.")
     link = f"{DASHBOARD_URL}/alertes" if DASHBOARD_URL else ""
     text_body = "\n".join(
         [title, "", *lines] + (["", f"Ouvrir le NOC : {link}"] if link else [])

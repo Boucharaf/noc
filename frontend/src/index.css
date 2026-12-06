@@ -175,6 +175,112 @@
   top: 8px;
 }
 
+/* Aide « ? » (HelpTip) : bulle au survol ET au focus clavier, fermée par Échap. */
+.help-tip {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.help-tip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: help;
+  position: relative;
+  z-index: 2;
+}
+.help-tip-btn:hover {
+  color: var(--ink);
+}
+.help-tip-bubble {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  max-width: calc(100vw - 16px);
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  background: #1b2340;
+  color: #f1f4fb;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  text-align: left;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+.help-tip-bubble {
+  width: 300px;
+}
+.help-tip-title {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.help-tip-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+}
+.help-tip-key {
+  color: #9fb3d9;
+  white-space: nowrap;
+}
+.help-tip-missing {
+  color: #9aa4ba;
+  font-style: italic;
+}
+.help-tip-note {
+  display: block;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  color: #d5dcec;
+}
+/* Terme technique dans un texte : souligné pointillé, aide à côté. */
+.term {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.term-word {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+/* Tuile cliquable : le lien couvre la tuile SOUS son contenu, pour que le
+   « ? » reste un bouton à part (pas de bouton dans un lien). */
+.stat-tile.has-link {
+  position: relative;
+}
+.stat-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+.stat-tile.has-link > :not(.stat-link) {
+  position: relative;
+  pointer-events: none;
+}
+.stat-tile.has-link .help-tip {
+  pointer-events: auto;
+}
+
+/* Valeur en cours de chargement : la place est réservée, rien ne saute. */
+.stat-value-skeleton {
+  display: inline-block;
+  width: 7ch;
+  border-radius: 4px;
+}
+
 /* Tuile mise en avant (Santé réseau, Z2) : fond marine, texte blanc. */
 .stat-emphasis {
   --ink: #ffffff;
@@ -442,6 +548,17 @@ body {
 }
 .tbl thead th.sortable:hover {
   color: var(--ink);
+}
+/* En-tête triable : un bouton (clavier), sans apparence de bouton. */
+.th-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 
 .tbl tbody td {

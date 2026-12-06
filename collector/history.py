@@ -50,6 +50,7 @@ import logging
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 
+from integrations.formulas import availability_pct, responding
 from . import config
 from .downtime import enabled_sources
 
@@ -501,9 +502,8 @@ def daily_rows(day: date, states: list[dict], alerts: list[dict], now: datetime)
             # Une alerte reste ouverte pendant un arrêt du collecteur : jour plein.
             "avg_alerts": round(bucket["alerts"] / _DAY_S, 2),
             "avg_critical": round(bucket["critical"] / _DAY_S, 2),
-            "fleet_availability_pct": (
-                round(100.0 * (bucket["up"] + bucket["degraded"]) / measured, 2)
-                if measured > 0 else None
+            "fleet_availability_pct": availability_pct(
+                responding(bucket["up"], bucket["degraded"]), measured, 2
             ),
             "responding_s": round(bucket["up"] + bucket["degraded"]),
             "supervised_s": round(measured),

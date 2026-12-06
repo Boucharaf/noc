@@ -3,7 +3,7 @@ import { Wrench } from "lucide-react";
 
 import DataTable from "../ui/Table";
 import { SeverityBadge, ToolTag } from "../ui/Badge";
-import { ageFrom, dateTime, duration, ellipsis, smartTime } from "../../lib/format";
+import { ageFrom, dateTime, duration, ellipsis, smartTime, MISSING } from "../../lib/format";
 
 /**
  * Tableau d'incidents — le composant le plus regardé de l'application.
@@ -89,7 +89,7 @@ export default function IncidentTable({
             {row.node_name}
           </Link>
         ) : (
-          <span style={{ color: "var(--ink-3)" }}>{row.node_name || "—"}</span>
+          <span style={{ color: "var(--ink-3)" }}>{row.node_name || "Aucun équipement rattaché"}</span>
         ),
     },
     {
@@ -98,7 +98,7 @@ export default function IncidentTable({
       width: 130,
       render: (row) => (
         <span style={{ color: "var(--ink-2)" }} title={row.region ? `Région : ${row.region}` : undefined}>
-          {row.locality || "—"}
+          {row.locality || MISSING.notProvided}
         </span>
       ),
     },
@@ -138,7 +138,7 @@ export default function IncidentTable({
       row.acknowledged ? (
         <span style={{ color: "var(--accent-ink)" }}>acquittée</span>
       ) : (
-        <span style={{ color: "var(--ink-3)" }}>—</span>
+        <span style={{ color: "var(--ink-3)" }}>non acquittée</span>
       ),
   });
 

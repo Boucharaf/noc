@@ -5,7 +5,9 @@ import { Link } from "react-router-dom";
 
 import AlertDrawer from "../components/domain/AlertDrawer";
 import DataQuality from "../components/domain/DataQuality";
-import { helpFor } from "../lib/glossary";
+import { glossaryEntry } from "../lib/glossary";
+import { updatedAtOf } from "../lib/queryMeta";
+import HelpTip from "../components/ui/HelpTip";
 import IncidentTable from "../components/domain/IncidentTable";
 import KpiRow from "../components/domain/KpiRow";
 import SlaAtRisk from "../components/domain/SlaAtRisk";
@@ -17,7 +19,7 @@ import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { FilterSelect } from "../components/ui/Controls";
 import { NodeStateBadge, SeverityBadge, ToolStateBadge } from "../components/ui/Badge";
-import { decimal, num, plural, time, availabilityPct } from "../lib/format";
+import { pluralS, decimal, num, plural, time, availabilityPct } from "../lib/format";
 import { availabilityColor, nodeTypeLabel, toolLabel, metricMeta, METRIC_TYPES } from "../lib/vocabulary";
 import {
   useAlertSummary,
@@ -52,14 +54,6 @@ import {
  */
 
 const DAY_MS = 86_400_000;
-
-/** État d'un outil, dans le vocabulaire de ToolStateBadge. */
-function toolState(tool) {
-  if (tool.not_configured) return "not_configured";
-  if (tool.never_collected) return "unknown";
-  if (!tool.reachable) return "error";
-  return tool.stale ? "stale" : "ok";
-}
 
 const STATE_WEIGHT = { down: 3, degraded: 2, unknown: 1, silent: 1 };
 const SEVERITY_WEIGHT = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
@@ -117,23 +111,21 @@ export default function SupervisionView() {
   );
   const tools = (interop.data?.tools ?? []).map((tool) => ({
     ...tool,
-    state: toolState(tool),
     nodes_supervised: nodesByTool[tool.tool],
   }));
-  const toolsHealthy = tools.filter((tool) => tool.state === "ok").length;
 
   const severitySegments = [
-    { key: "critical", label: "Critiques", value: s?.critical ?? 0, color: "var(--sev-critical)" },
-    { key: "high", label: "Majeures", value: s?.high ?? 0, color: "var(--sev-high)" },
-    { key: "medium", label: "Moyennes", value: s?.medium ?? 0, color: "var(--sev-medium)" },
-    { key: "low", label: "Mineures", value: s?.low ?? 0, color: "var(--sev-low)" },
+    { key: "critical", label: "Critiques", value: s?.critical, color: "var(--sev-critical)" },
+    { key: "high", label: "Majeures", value: s?.high, color: "var(--sev-high)" },
+    { key: "medium", label: "Moyennes", value: s?.medium, color: "var(--sev-medium)" },
+    { key: "low", label: "Mineures", value: s?.low, color: "var(--sev-low)" },
   ];
 
   const stateSegments = [
     { key: "down", label: "Hors service", value: states?.down, color: "var(--state-down)" },
-    { key: "degraded", label: "Perturbés", value: states?.degraded ?? 0, color: "var(--state-degraded)" },
-    { key: "unknown", label: "Inconnus", value: (states?.unknown ?? 0) + (states?.silent ?? 0), color: "var(--ink-3)" },
-    { key: "maintenance", label: "Maintenance", value: states?.maintenance ?? 0, color: "var(--state-maintenance)" },
+    { key: "degraded", label: "Perturbés", value: states?.degraded, color: "var(--state-degraded)" },
+    { key: "unknown", label: "Inconnus", value: states ? (states.unknown ?? 0) + (states.silent ?? 0) : null, color: "var(--ink-3)" },
+    { key: "maintenance", label: "Maintenance", value: states?.maintenance, color: "var(--state-maintenance)" },
     { key: "up", label: "Normaux", value: states?.up, color: "var(--state-up)" },
   ];
 
@@ -162,7 +154,7 @@ export default function SupervisionView() {
             title="Tendance réseau"
             scope={{ period: "window" }}
             sources="metrics"
-            subtitle={`moyenne sur ${series.data?.contributing_nodes ?? 0} équipement(s) mesuré(s)`}
+            subtitle={`moyenne sur ${series.data?.contributing_nodes ?? 0} équipement${pluralS(series.data?.contributing_nodes)} mesuré${pluralS(series.data?.contributing_nodes)}`}
             to="/performance"
             toLabel="Analyser"
             actions={
@@ -213,7 +205,7 @@ export default function SupervisionView() {
                 size={150}
                 thickness={20}
                 segments={stateSegments}
-                centerValue={num(states?.total, "0")}
+                centerValue={num(states?.total)}
                 centerLabel="équip."
               />
               <ul className="flex-1 space-y-1 min-w-0">
@@ -223,7 +215,7 @@ export default function SupervisionView() {
                     <span className="flex-1 truncate" style={{ color: "var(--ink-2)" }}>
                       {segment.label}
                     </span>
-                    <span className="num font-semibold">{num(segment.value, "0")}</span>
+                    <span className="num font-semibold">{num(segment.value)}</span>
                   </li>
                 ))}
               </ul>
@@ -242,8 +234,52 @@ export default function SupervisionView() {
             accent="var(--sev-high)"
             to="/alertes"
             toLabel="Toute la file"
+            sources="alerts"
             flush
           >
+            {/* Résumé de la file en tête de liste : un seul bloc pour les
+                alertes (anciennement deux panneaux voisins). */}
+            {summary.isLoading ? (
+              <SkeletonRows rows={1} columns={4} />
+            ) : (
+              <div
+                className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2 border-b"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <div className="flex items-baseline gap-2">
+                  <span className="stat-value" style={{ fontSize: 28 }}>
+                    {num(s?.total_open)}
+                  </span>
+                  <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
+                    ouverte{pluralS(s?.total_open)} · {plural(s?.localities_affected, "site touché")}
+                  </span>
+                </div>
+                <div className="flex-1 min-w-[200px]">
+                  <StackedBar segments={severitySegments} height={7} />
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-[12px]">
+                    {severitySegments.map((segment) => (
+                      <span key={segment.key} className="inline-flex items-center gap-1.5">
+                        <span className="dot" style={{ background: segment.color }} aria-hidden="true" />
+                        <span style={{ color: "var(--ink-2)" }}>{segment.label}</span>
+                        <span className="num">{num(segment.value)}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <MiniStat
+                  updatedAt={updatedAtOf(summary)}
+                  label="Non acquittés"
+                  value={num(s?.unacknowledged)}
+                  color={s?.unacknowledged ? "var(--sev-medium)" : "var(--state-up)"}
+                />
+                <MiniStat
+                  updatedAt={updatedAtOf(summary)}
+                  label="> 24 h"
+                  value={num(ageing, "0")}
+                  color={ageing ? "var(--sev-critical)" : "var(--state-up)"}
+                />
+              </div>
+            )}
             <QueryBoundary
               query={alertsQuery}
               skeleton={<SkeletonRows rows={5} columns={6} />}
@@ -261,41 +297,6 @@ export default function SupervisionView() {
         </div>
         <div className="col-span-12 xl:col-span-5 min-w-0 space-y-3.5">
           <SlaAtRisk limit={6} />
-          <Panel title="Alertes ouvertes" scope={{ period: "live" }} sources="alerts">
-            <div className="flex items-baseline gap-2 mb-1.5">
-              <span className="stat-value" style={{ fontSize: 32 }}>
-                {num(s?.total_open, "0")}
-              </span>
-              <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
-                sur {plural(s?.localities_affected ?? 0, "site touché")}
-              </span>
-            </div>
-            <StackedBar segments={severitySegments} height={7} />
-            <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 mt-2 text-[12px]">
-              {severitySegments.map((segment) => (
-                <div key={segment.key} className="flex items-center gap-1.5">
-                  <span className="dot" style={{ background: segment.color }} />
-                  <span style={{ color: "var(--ink-2)" }}>{segment.label}</span>
-                  <span className="num ml-auto">{num(segment.value, "0")}</span>
-                </div>
-              ))}
-            </div>
-            <div
-              className="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t"
-              style={{ borderColor: "var(--border)" }}
-            >
-              <MiniStat
-                label="Non acquittés"
-                value={num(s?.unacknowledged, "0")}
-                color={s?.unacknowledged ? "var(--sev-medium)" : "var(--state-up)"}
-              />
-              <MiniStat
-                label="> 24 h"
-                value={num(ageing, "0")}
-                color={ageing ? "var(--sev-critical)" : "var(--state-up)"}
-              />
-            </div>
-          </Panel>
         </div>
       </div>
 
@@ -303,9 +304,9 @@ export default function SupervisionView() {
           traiter (8 col, INC-16 : fusion « HS » et « les plus alertants ») */}
       <div className="grid grid-cols-12 gap-3.5 items-start">
         <div className="col-span-12 lg:col-span-4 min-w-0 space-y-3.5">
-          <Panel
+          <Panel scope={{ period: "live", place: "Tout le réseau" }}
             title="Collecte ETL"
-            subtitle={interop.data ? `${toolsHealthy}/${tools.length} actifs` : undefined}
+            subtitle={interop.data ? `${interop.data.tools_healthy}/${interop.data.tools_total} opérationnelles` : undefined}
             to="/integrations"
             flush
           >
@@ -333,7 +334,7 @@ export default function SupervisionView() {
           <Panel
             title="Équipements à traiter"
             scope={{ period: "live" }}
-            subtitle="en panne ou en alerte · les plus urgents d'abord"
+            subtitle="hors service ou en alerte · les plus urgents d'abord"
             accent="var(--state-down)"
             to="/equipements?state=down"
             flush
@@ -343,7 +344,7 @@ export default function SupervisionView() {
               query={criticalNodes.isLoading ? criticalNodes : topNodes}
               compact
               empty={() => toTreat.length === 0}
-              emptyMessage="Aucun équipement en panne ni en alerte"
+              emptyMessage="Aucun équipement hors service ni en alerte"
             >
               {() => (
                 <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
@@ -365,7 +366,7 @@ export default function SupervisionView() {
                           <SeverityBadge severity={node.worst_severity} short />
                         )}
                         <span className="num text-[12px]" style={{ minWidth: 58, textAlign: "right" }}>
-                          {node.alerts ? `${node.alerts} alerte${node.alerts > 1 ? "s" : ""}` : "—"}
+                          {node.alerts ? `${node.alerts} alerte${node.alerts > 1 ? "s" : ""}` : "aucune alerte"}
                         </span>
                       </Link>
                     </li>
@@ -398,7 +399,7 @@ export default function SupervisionView() {
                       <th>Site</th>
                       <th style={{ textAlign: "right" }}>Alertes actives (moy.)</th>
                       <th style={{ textAlign: "right" }}>Critiques (moy.)</th>
-                      <th style={{ textAlign: "right" }}>En panne (moy.)</th>
+                      <th style={{ textAlign: "right" }}>Hors service (moy.)</th>
                       <th style={{ textAlign: "right" }}>Dispo.</th>
                     </tr>
                   </thead>
@@ -447,7 +448,7 @@ export default function SupervisionView() {
           </Panel>
         </div>
         <div className="col-span-12 xl:col-span-5 min-w-0">
-          <Panel
+          <Panel scope={{ period: "live" }}
             title="Maintenances en cours"
             accent="var(--state-maintenance)"
             to="/maintenances"
@@ -470,9 +471,9 @@ export default function SupervisionView() {
                       </div>
                       <div className="text-[12px]" style={{ color: "var(--ink-3)" }}>
                         {window.nodes_total
-                          ? `${num(window.nodes_total)} équipement(s)${window.sites?.[0] ? ` · ${window.sites[0]}` : ""}`
+                          ? `${num(window.nodes_total)} équipement${pluralS(window.nodes_total)}${window.sites?.[0] ? ` · ${window.sites[0]}` : ""}`
                           : "aucun équipement retrouvé"}{" "}
-                        · jusqu'à <span className="num">{window.end ? time(window.end) : "—"}</span>
+                        · jusqu'à <span className="num">{window.end ? time(window.end) : "fin non planifiée"}</span>
                       </div>
                     </li>
                   ))}
@@ -492,14 +493,15 @@ export default function SupervisionView() {
   );
 }
 
-function MiniStat({ label, value, color }) {
+function MiniStat({ label, value, color, updatedAt }) {
   return (
-    <div title={helpFor(label)} className={helpFor(label) ? "cursor-help" : undefined}>
+    <div>
       <div className="stat-value text-[24px]" style={{ color }}>
         {value}
       </div>
-      <div className="text-[12px] uppercase tracking-[0.06em]" style={{ color: "var(--ink-3)" }}>
+      <div className="flex items-center gap-1 text-[12px] uppercase tracking-[0.06em]" style={{ color: "var(--ink-3)" }}>
         {label}
+        <HelpTip entry={glossaryEntry(label)} label={label} size={12} updatedAt={updatedAt} />
       </div>
     </div>
   );

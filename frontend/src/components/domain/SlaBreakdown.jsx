@@ -4,6 +4,7 @@ import DataTable from "../ui/Table";
 import { duration, num, pct } from "../../lib/format";
 import { LEVEL } from "../../lib/locality";
 import { complianceColor } from "../../lib/itop";
+import Term from "../ui/Term";
 
 /**
  * Respect des SLA des incidents iTop, une ligne par région, province, site
@@ -42,7 +43,7 @@ export default function SlaBreakdown({ query, groupBy, onSelect, maxHeight = 360
     },
     {
       key: "compliance",
-      header: "Respect SLA",
+      header: <Term name="SLA">Respect SLA</Term>,
       width: 150,
       render: (r) => (
         <div className="flex items-center gap-2">
@@ -55,7 +56,7 @@ export default function SlaBreakdown({ query, groupBy, onSelect, maxHeight = 360
         </div>
       ),
     },
-    { key: "mttr", header: "MTTR", width: 70, align: "right", render: (r) => duration(r.mttr_minutes) },
+    { key: "mttr", header: <Term name="MTTR" />, width: 70, align: "right", render: (r) => duration(r.mttr_minutes) },
   ];
 
   return (
