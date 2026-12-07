@@ -6,6 +6,7 @@ import ForcePasswordPage from "./pages/ForcePasswordPage";
 import ForbiddenPage from "./pages/ForbiddenPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import LoginPage from "./pages/LoginPage";
+import ResetPinPage from "./pages/ResetPinPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import { LoadingState } from "./components/ui/States";
 import { PERMISSIONS, hasPermission, homeRoute } from "./lib/permissions";
@@ -38,7 +39,6 @@ import {
  */
 
 const DirectionView = lazy(() => import("./pages/DirectionView"));
-const KpiCatalogPage = lazy(() => import("./pages/KpiCatalogPage"));
 const SupervisionView = lazy(() => import("./pages/SupervisionView"));
 const ConsoleView = lazy(() => import("./pages/ConsoleView"));
 const InterventionsPage = lazy(() => import("./pages/InterventionsPage"));
@@ -118,6 +118,7 @@ export default function App() {
           <Route path="/connexion" element={<LoginPage />} />
           <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
           <Route path="/reinitialiser" element={<ResetPasswordPage />} />
+          <Route path="/reinitialiser-pin" element={<ResetPinPage />} />
 
           {/* Mur d'écrans : hors de la coque, il occupe tout l'écran. */}
           <Route
@@ -236,14 +237,7 @@ export default function App() {
                 </Guard>
               }
             />
-            <Route
-              path="/kpi"
-              element={
-                <Guard permission={PERMISSIONS.VIEW_KPI_CATALOG}>
-                  <KpiCatalogPage />
-                </Guard>
-              }
-            />
+            <Route path="/kpi" element={<Navigate to="/" replace />} />
             <Route
               path="/integrations"
               element={

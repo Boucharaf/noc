@@ -253,7 +253,7 @@ def _touch_last_login(db: Session, user: User) -> None:
     db.commit()
 
 
-def find_for_password_reset(db: Session, identifier: str) -> User | None:
+def find_for_email_reset(db: Session, identifier: str) -> User | None:
     """Compte ACTIF désigné par son identifiant ou son adresse électronique
     (sans tenir compte de la casse), ou None. Une adresse partagée par
     plusieurs comptes ne désigne personne : on ne choisit pas au hasard."""

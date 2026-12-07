@@ -245,7 +245,7 @@ export default function SlaPage() {
       <SlaAtRisk limit={10} />
 
       {sla.data && (
-        <div className="grid grid-cols-12 gap-2 items-start">
+        <div className="grid grid-cols-12 gap-2 items-stretch">
           <Panel scope={{ period: "window" }}
             title="Évolution du respect des SLA"
             subtitle="par semaine d'ouverture des tickets · ligne pointillée : objectif 95 %"

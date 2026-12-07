@@ -122,7 +122,7 @@ export default function ReportsPage() {
         </Notice>
       )}
 
-      <Panel title={`Rapport de ${monthLabel(month, year)}`} accent="var(--accent)">
+      <Panel title={`Rapport de ${monthLabel(month, year)}`}>
         <div className="flex items-start gap-4 flex-wrap">
           <FileText size={34} strokeWidth={1.3} style={{ color: "var(--ink-3)" }} />
           <div className="min-w-0 flex-1">
@@ -163,7 +163,6 @@ export default function ReportsPage() {
       <Panel
         title="Rapports figés"
         subtitle="chiffres et PDF enregistrés une fois pour toutes, avec leur empreinte"
-        accent="var(--accent)"
       >
         {closed && (
           <div className="flex items-center gap-2 flex-wrap mb-2">
@@ -229,7 +228,7 @@ export default function ReportsPage() {
       </Panel>
 
       {/* AM-27 : le rapport hebdomadaire, téléchargeable et envoyé chaque lundi. */}
-      <Panel title="Rapport hebdomadaire" accent="var(--accent)">
+      <Panel title="Rapport hebdomadaire">
         <div className="flex items-start gap-4 flex-wrap">
           <FileText size={34} strokeWidth={1.3} style={{ color: "var(--ink-3)" }} />
           <p className="min-w-0 flex-1 text-[12.5px]" style={{ color: "var(--ink-2)" }}>

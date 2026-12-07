@@ -24,7 +24,6 @@ export default function Panel({
   actions,
   to,
   toLabel = "Détail",
-  accent,
   flush = false,
   scroll = false,
   className = "",
@@ -34,13 +33,6 @@ export default function Panel({
   return (
     <section className={`panel ${className}`}>
       <header className="panel-head">
-        {accent && (
-          <span
-            className="dot"
-            style={{ background: accent }}
-            aria-hidden="true"
-          />
-        )}
         <h2 className="panel-title">{title}</h2>
         {subtitle && (
           <span

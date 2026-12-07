@@ -26,23 +26,23 @@ import { isFailing, sourcesSentence } from "../../lib/sources";
  * Barre supérieure — le « fronton » de la salle.
  *
  * Contient dans l'ordre de lecture (gauche → droite) :
- *   identité du système · compteurs d'alerte · santé de la collecte ·
- *   état du flux temps réel · horloge · préférences · compte.
+ *   identité du système · santé de la collecte · état du flux temps réel ·
+ *   horloge · préférences · compte.
  *
- * L'horloge et le point « live » sont volontairement les derniers
+ * L'horloge et l'état « Temps réel » sont volontairement les derniers
  * éléments avant le compte : ce sont les deux témoins que l'écran n'est
  * pas figé. Un tableau de bord gelé sur des chiffres anciens est le pire
  * mode de panne d'un NOC, parce qu'il ne se signale pas tout seul.
  */
 
 const REALTIME_STATE = {
-  live: { label: "Temps réel", color: "var(--state-up)" },
-  connecting: { label: "Connexion…", color: "var(--sev-medium)" },
+  live: { label: "Temps réel" },
+  connecting: { label: "Connexion…" },
   // Sans flux, les écrans continuent de relire l'API : le dire.
-  offline: { label: "Différé", color: "var(--sev-medium)" },
+  offline: { label: "Différé" },
 };
 
-export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTotal, onMenu }) {
+export default function TopBar({ realtimeStatus, toolsHealthy, toolsTotal, onMenu }) {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
@@ -58,13 +58,6 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
   const realtime = REALTIME_STATE[realtimeStatus] ?? REALTIME_STATE.connecting;
   const sources = useSourceHealth();
   const failingSources = (sources.data?.tools ?? []).filter(isFailing);
-
-  const healthColor =
-    health?.status === "ok"
-      ? "var(--state-up)"
-      : health?.status === "degraded"
-        ? "var(--sev-medium)"
-        : "var(--sev-critical)";
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -121,17 +114,6 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
         className="flex items-center gap-2 shrink-0"
         style={{ textDecoration: "none", color: "inherit" }}
       >
-        <span
-          className="dot"
-          style={{ background: healthColor, width: 9, height: 9 }}
-          title={
-            !health
-              ? "État de la plateforme inconnu"
-              : health.status === "ok"
-                ? "Plateforme opérationnelle"
-                : "Plateforme perturbée"
-          }
-        />
         <img
           src="/images.png"
           alt="ANPTIC"
@@ -190,17 +172,6 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
             failingSources.length ? ` — ${sourcesSentence(sources.data?.tools)}` : ""
           }. Ouvrir l'écran Collecte.`}
         >
-          <span
-            className="dot"
-            style={{
-              background:
-                toolsHealthy === 0
-                  ? "var(--sev-critical)"
-                  : toolsHealthy < toolsTotal
-                    ? "var(--sev-medium)"
-                    : "var(--state-up)",
-            }}
-          />
           <span className="num">
             {toolsHealthy}/{toolsTotal}
           </span>
@@ -217,11 +188,6 @@ export default function TopBar({ realtimeStatus, health, toolsHealthy, toolsTota
             : `Mise à jour en direct : ${realtime.label}`
         }
       >
-        {realtimeStatus === "live" ? (
-          <span className="live-dot" style={{ background: realtime.color }} />
-        ) : (
-          <span className="dot" style={{ background: realtime.color }} />
-        )}
         {realtime.label}
       </span>
 

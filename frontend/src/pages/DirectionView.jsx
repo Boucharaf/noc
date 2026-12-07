@@ -358,10 +358,9 @@ export default function DirectionView() {
       <KpiRow />
 
       {/* Z3 — ce qui demande une décision, et l'évolution */}
-      <div className="grid grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
         <Panel scope={{ period: "window" }}
           title="Points d'attention"
-          accent={insights.some((item) => item.tone === "critical") ? "var(--sev-critical)" : "var(--state-up)"}
           className={`col-span-12 ${showTrend ? "xl:col-span-5" : ""}`}
         >
           {overview.isLoading || breakdown.isLoading ? (
@@ -428,7 +427,7 @@ export default function DirectionView() {
       </div>
 
       {/* Où — carte et classement, cliquables jusqu'au site */}
-      <div className="grid grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
         <Panel scope={{ period: "live" }}
           title={level === "region" ? "Parc en service par région" : `Carte — ${scopeLabel(scope)}`}
           subtitle="clic pour descendre"
@@ -523,7 +522,7 @@ export default function DirectionView() {
       )}
 
       {/* 5. Grille de l'agence et organisations */}
-      <div className="grid grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
         <Panel scope={{ period: "window" }}
           title="KPI incidents"
           subtitle={`grille de l'agence · tickets iTop, ${period} et file en cours`}
@@ -554,7 +553,7 @@ export default function DirectionView() {
       </div>
 
       {(topSites.length > 0 || recurrentRows.length > 0) && (
-        <div className="grid grid-cols-12 gap-3.5 items-start">
+        <div className="grid grid-cols-12 gap-3.5 items-stretch">
           {topSites.length > 0 && (
             <Panel scope={{ period: "window" }}
               title="Top 10 des sites les plus incidentés"
@@ -571,7 +570,6 @@ export default function DirectionView() {
             <Panel scope={{ period: "window" }}
               title="Équipements récurrents"
               subtitle={`au moins ${kpis.data.recurrent_threshold} tickets sur ${period}`}
-              accent="var(--sev-medium)"
               className={`col-span-12 ${topSites.length ? "xl:col-span-6" : ""}`}
               flush
             >

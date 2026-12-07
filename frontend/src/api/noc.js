@@ -77,6 +77,10 @@ export const auth = {
   requestPasswordReset: (identifier) => post("/auth/password-reset/request", { identifier }),
   confirmPasswordReset: (token, newPassword) =>
     post("/auth/password-reset/confirm", { token, new_password: newPassword }),
+  /** Réinitialisation du PIN par lien à usage unique envoyé par courriel. */
+  requestPinReset: (identifier) => post("/auth/pin-reset/request", { identifier }),
+  confirmPinReset: (token, newPin) =>
+    post("/auth/pin-reset/confirm", { token, new_pin: newPin }),
   logout: () => post("/auth/logout"),
   me: () => get("/auth/me"),
   /**
@@ -278,7 +282,6 @@ export const metrics = {
 /* Tendances — agrégats journaliers, pas d'appel aux outils sources      */
 /* ------------------------------------------------------------------ */
 export const kpi = {
-  catalog: (params) => get("/kpi/catalog", params),
   /** @param {object} params days, site */
   trend: (params) => get("/kpi/trend", params),
   /** @param {object} params year, month, site */

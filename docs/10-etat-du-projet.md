@@ -51,8 +51,9 @@ Verrouillées par `backend/tests/test_data_rules.py` :
   sites de test masqués (`SITE_TEST_NAMES`), type déduit du nom s'il n'est pas déclaré.
   Les bilans journaliers (`kpi_daily`) antérieurs restent sous l'ancienne écriture du site.
 
-- **Référentiel des 29 KPI** (`backend/app/services/kpi_catalog.py`, écran *Référentiel KPI*,
+- **Référentiel des 29 KPI** (`backend/app/services/kpi_catalog.py`,
   `GET /api/kpi/catalog`) : fiche complète, valeur, ou donnée manquante, source et prérequis.
+  La page frontend et ses tuiles de tableau de bord ont été retirées ; l'API backend reste disponible.
   Non calculables aujourd'hui : KPI-04 (MTTD), KPI-23 (paquets par interface), KPI-25 (énergie).
 
 - **Connexion** : verrouillage progressif (15 min, doublé à chaque récidive sur 24 h,

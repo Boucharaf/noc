@@ -65,10 +65,9 @@ export default function IntegrationsPage() {
     <div className="space-y-2.5">
       <PageHeader
         title="Collecte et interopérabilité"
-        subtitle="État des outils de supervision et couverture du parc"
       />
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+      <div className="kpi-grid">
         <Stat
           label="Sources opérationnelles"
           query={interop}
@@ -369,9 +368,9 @@ export default function IntegrationsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-12 gap-2.5">
-        <div className="col-span-12 lg:col-span-4">
-          <Panel title="Couverture de supervision">
+      <div className="grid grid-cols-12 gap-2.5 items-stretch">
+        <div className="col-span-12 lg:col-span-4 flex min-w-0">
+          <Panel title="Couverture de supervision" className="w-full" bodyClassName="flex flex-col justify-center">
             <QueryBoundary query={coverage} compact empty={(d) => !d}>
               {(data) => (
                 <>
@@ -430,8 +429,8 @@ export default function IntegrationsPage() {
           </Panel>
         </div>
 
-        <div className="col-span-12 lg:col-span-8 min-w-0">
-          <Panel title="Évolution de la couverture" subtitle="60 derniers jours">
+        <div className="col-span-12 lg:col-span-8 min-w-0 flex">
+          <Panel title="Évolution de la couverture" subtitle="60 derniers jours" className="w-full">
             <QueryBoundary
               query={trend}
               compact

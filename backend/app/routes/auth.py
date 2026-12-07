@@ -35,6 +35,8 @@ from app.schemas.auth import (
     PasswordResetConfirmPayload,
     PasswordResetRequestPayload,
     PinLoginPayload,
+    PinResetConfirmPayload,
+    PinResetRequestPayload,
     TokenResponse,
 )
 from app.schemas.users import UserOut, UserSelfUpdate
@@ -62,6 +64,7 @@ def support_contacts() -> dict:
         # Sans serveur de courriel, aucun lien ne peut partir : l'écran le dit
         # au lieu de faire attendre un message qui ne viendra pas.
         "password_reset_by_email": bool(SMTP_HOST),
+        "pin_reset_by_email": bool(SMTP_HOST),
     }
 
 REFRESH_COOKIE_NAME = "noc_refresh"
@@ -538,6 +541,13 @@ _RESET_SENT = {
         "vérifier les courriels indésirables."
     )
 }
+_PIN_RESET_SENT = {
+    "message": (
+        "Si un compte actif avec un code PIN correspond et qu'une adresse électronique y est "
+        "associée, un lien de réinitialisation vient d'y être envoyé. Pensez à vérifier les "
+        "courriels indésirables."
+    )
+}
 # Demandes par adresse IP et par compte, dans la fenêtre de verrouillage.
 RESET_MAX_PER_IP = 5
 RESET_MAX_PER_ACCOUNT = 3
@@ -575,7 +585,7 @@ def request_password_reset(
     # nombre de courriels qu'un tiers peut faire envoyer à quelqu'un.
     _record_failure(scopes)
 
-    user = auth_service.find_for_password_reset(db, identifier)
+    user = auth_service.find_for_email_reset(db, identifier)
     audit_service.record(
         db, "auth.password_reset_requested",
         actor=user, target=user.username if user else None,
@@ -643,4 +653,109 @@ def confirm_password_reset(
         )
     audit_service.record(
         db, "auth.password_reset_completed", actor=user, target=user.username, request=request,
+    )
+
+
+@router.post("/pin-reset/request", status_code=status.HTTP_202_ACCEPTED)
+def request_pin_reset(
+    payload: PinResetRequestPayload,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Envoie un lien ponctuel aux agents autorisés à utiliser le PIN."""
+    from app.core.config import NOC_PUBLIC_URL
+    from app.services import notification_service
+
+    ip = client_ip(request)
+    identifier = payload.identifier.strip().lower()
+    device = _device(request)
+    scopes = (
+        ("pinreset_ip", f"device:{device}" if device else ip, RESET_MAX_PER_IP),
+        *(() if device else (("pinreset_account", identifier, RESET_MAX_PER_ACCOUNT),)),
+    )
+    _ensure_not_locked(scopes)
+    _record_failure(scopes)
+
+    user = auth_service.find_for_email_reset(db, identifier)
+    eligible = bool(
+        user
+        and user.is_active
+        and user.email
+        and user.pin_hash
+        and user.role in PIN_LOGIN_ALLOWED_ROLES
+    )
+    audit_service.record(
+        db,
+        "auth.pin_reset_requested",
+        actor=user,
+        target=user.username if user else None,
+        detail={"account_found": bool(user), "eligible": eligible},
+        request=request,
+    )
+    if eligible and user is not None and user.email:
+        token = session_store.store_pin_reset(user.id)
+        link = f"{NOC_PUBLIC_URL}/reinitialiser-pin#jeton={token}"
+        background.add_task(
+            notification_service.send_pin_reset_email,
+            user.email,
+            user.full_name or user.username,
+            link,
+            session_store.PIN_RESET_TTL_SECONDS // 60,
+        )
+    return _PIN_RESET_SENT
+
+
+@router.post("/pin-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
+def confirm_pin_reset(
+    payload: PinResetConfirmPayload,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Consomme le lien et définit un PIN unique de six chiffres."""
+    from app.services import notification_service
+
+    ip = client_ip(request)
+    scopes = (("pinreset_confirm_ip", ip, RESET_MAX_PER_IP * 2),)
+    _ensure_not_locked(scopes)
+    user_id = session_store.consume_pin_reset(payload.token)
+    user = db.get(User, user_id) if user_id is not None else None
+    eligible = bool(
+        user
+        and user.is_active
+        and user.email
+        and user.pin_hash
+        and user.role in PIN_LOGIN_ALLOWED_ROLES
+    )
+    if not eligible or user is None:
+        _record_failure(scopes)
+        audit_service.record(
+            db, "auth.pin_reset_failed", actor=user, target=user.username if user else None,
+            request=request,
+        )
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Lien invalide, expiré ou déjà utilisé. Demandez un nouveau lien.",
+        )
+    try:
+        auth_service.set_pin(db, user.id, payload.new_pin)
+    except HTTPException as error:
+        if error.status_code != status.HTTP_409_CONFLICT:
+            raise
+        _record_failure(scopes)
+        audit_service.record(
+            db, "auth.pin_reset_failed", actor=user, target=user.username, request=request,
+        )
+        raise
+
+    session_store.revoke_all_sessions(user.id)
+    session_store.clear_pin_failures(ip, user.username, _device(request))
+    background.add_task(
+        notification_service.send_pin_reset_completed_email,
+        user.email,
+        user.full_name or user.username,
+    )
+    audit_service.record(
+        db, "auth.pin_reset_completed", actor=user, target=user.username, request=request,
     )

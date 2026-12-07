@@ -5,7 +5,6 @@ import {
   FileBarChart,
   Gauge,
   LayoutDashboard,
-  ListChecks,
   MapPinned,
   Plug,
   Radio,
@@ -80,7 +79,6 @@ const SECTIONS = [
     items: [
       { to: "/performance", label: "Performance réseau", icon: Activity, permission: PERMISSIONS.VIEW_METRICS },
       { to: "/sla", label: "SLA & disponibilité", icon: Gauge, permission: PERMISSIONS.VIEW_SLA },
-      { to: "/kpi", label: "Référentiel KPI", icon: ListChecks, permission: PERMISSIONS.VIEW_KPI_CATALOG },
       { to: "/rapports", label: "Rapports", icon: FileBarChart, permission: PERMISSIONS.DOWNLOAD_REPORT },
     ],
   },
@@ -194,7 +192,6 @@ function Brand({ collapsed, to, onNavigate }) {
 export default function SideNav({
   role,
   toolsDown = 0,
-  toolsTotal = 0,
   onNavigate,
   expanded = false,
 }) {
@@ -243,7 +240,6 @@ export default function SideNav({
   };
 
   const home = homeRoute(role);
-  const toolsHealthy = Math.max(0, toolsTotal - toolsDown);
 
   return (
     <nav
@@ -304,41 +300,6 @@ export default function SideNav({
         );
       })}
 
-      {/* Pied de barre : occupe le bas du rail (plus de vide sous le menu)
-          et rappelle en permanence ce qui conditionne la fiabilité des
-          chiffres — la collecte (INC-32) et le périmètre affiché. */}
-      {!collapsed && (
-        <div className="rail-foot mt-4">
-          {toolsTotal > 0 && (
-            <div className="flex items-center gap-2 mb-1">
-              <span
-                className="dot"
-                style={{
-                  background:
-                    toolsHealthy === 0
-                      ? "var(--state-down)"
-                      : toolsDown
-                        ? "var(--state-degraded)"
-                        : "var(--state-up)",
-                }}
-              />
-              <span>
-                Collecte <b className="num">{toolsHealthy}/{toolsTotal}</b> sources actives
-              </span>
-            </div>
-          )}
-          <div>
-            Périmètre : <b>{scopeName}</b>
-          </div>
-          {/* Lecture des badges, dite en clair plutôt que devinée. */}
-          <div className="mt-0.5" style={{ opacity: 0.8 }}>
-            {scopedView ? "Badges : périmètre / tout le réseau" : "Badges : tout le réseau"}
-          </div>
-          <div className="mt-1.5" style={{ opacity: 0.8 }}>
-            ANPTIC · Centre des opérations réseau
-          </div>
-        </div>
-      )}
     </nav>
   );
 }

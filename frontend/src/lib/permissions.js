@@ -57,7 +57,6 @@ export const PERMISSIONS = Object.freeze({
   VIEW_SLA: ALL,
   VIEW_COVERAGE: ALL,
   VIEW_INTEROP: [ROLES.DIRECTEUR, ROLES.CHEF_NOC, ROLES.TECHNICIEN],
-  VIEW_KPI_CATALOG: [ROLES.DIRECTEUR, ROLES.CHEF_NOC, ROLES.TECHNICIEN], // live.py kpi_catalog
 
   // --- Maintenance ---
   // Lecture seule : les maintenances se planifient dans iTop (changements)

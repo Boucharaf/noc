@@ -55,6 +55,10 @@ elle est fermée par défaut.
 | POST | `/auth/logout` | — | Déconnexion |
 | GET / PATCH | `/auth/me` | connecté | Lire / modifier ses identifiants (sans le rôle) |
 | PATCH | `/auth/me/password` | connecté | Changer son mot de passe |
+| POST | `/auth/password-reset/request` | — | Demander un lien de réinitialisation du mot de passe par courriel |
+| POST | `/auth/password-reset/confirm` | — | Choisir un nouveau mot de passe depuis le lien |
+| POST | `/auth/pin-reset/request` | — | Demander un lien de réinitialisation PIN (agent terrain avec courriel) |
+| POST | `/auth/pin-reset/confirm` | — | Choisir un nouveau PIN à six chiffres depuis le lien |
 | POST | `/auth/users/{id}/revoke-sessions` | chef NOC | Couper les sessions d'un compte |
 | GET | `/users` | connecté | Liste des comptes (sert aussi aux sélecteurs d'affectation) |
 | POST | `/users` | chef NOC | Créer un compte |

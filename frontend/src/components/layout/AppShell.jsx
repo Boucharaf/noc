@@ -9,7 +9,7 @@ import TopBar from "./TopBar";
 import { PERMISSIONS, hasPermission, homeRoute } from "../../lib/permissions";
 import { useAuthStore } from "../../store/auth";
 import { rememberScope } from "../../store/scope";
-import { useHealth, useInterop } from "../../hooks/queries";
+import { useInterop } from "../../hooks/queries";
 import MonthView from "../../pages/MonthView";
 import { MONTH_ROUTES, usePeriodStore } from "../../store/ui";
 import { useRealtime } from "../../hooks/useRealtime";
@@ -44,7 +44,6 @@ const SCOPED_ROUTES = [
   "/equipements",
   "/performance",
   "/sla",
-  "/kpi",
 ];
 
 export default function AppShell() {
@@ -56,7 +55,6 @@ export default function AppShell() {
   const location = useLocation();
   const liveMonth = usePeriodStore((s) => s.isCurrentPeriod());
   const pastMonth = !liveMonth && MONTH_ROUTES.includes(location.pathname);
-  const health = useHealth();
   // Tiroir de navigation (téléphone) : fermé à chaque changement d'écran et
   // par Échap.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -121,13 +119,11 @@ export default function AppShell() {
           <SideNav
             role={role}
             toolsDown={toolsDown}
-            toolsTotal={interop.data?.tools_total ?? 0}
           />
         </div>
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <TopBar
             realtimeStatus={realtimeStatus}
-            health={health.data}
             toolsHealthy={interop.data?.tools_healthy ?? 0}
             toolsTotal={interop.data?.tools_total ?? 0}
             onMenu={() => setMenuOpen(true)}
@@ -168,7 +164,6 @@ export default function AppShell() {
             <SideNav
               role={role}
               toolsDown={toolsDown}
-              toolsTotal={interop.data?.tools_total ?? 0}
               onNavigate={() => setMenuOpen(false)}
               expanded
             />

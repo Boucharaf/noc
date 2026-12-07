@@ -88,6 +88,7 @@ def test_every_api_route_is_protected_server_side():
         "/api/health", "/api/health/live", "/api/auth/support", "/api/auth/lock-status",
         "/api/auth/login", "/api/auth/pin-login", "/api/auth/refresh", "/api/auth/logout",
         "/api/auth/password-reset/request", "/api/auth/password-reset/confirm",
+        "/api/auth/pin-reset/request", "/api/auth/pin-reset/confirm",
     }
     guards = {"get_current_user", "_check", "require_internal_key"}
 

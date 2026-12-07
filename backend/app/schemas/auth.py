@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from app.schemas.users import _USERNAME_PATTERN, NewPassword, UserOut
+from app.schemas.users import _USERNAME_PATTERN, NewPassword, NewPin, UserOut
 
 
 class LoginPayload(BaseModel):
@@ -44,9 +44,19 @@ class PasswordResetRequestPayload(BaseModel):
     identifier: str = Field(min_length=1, max_length=254)
 
 
+class PinResetRequestPayload(BaseModel):
+    # Identifiant OU adresse électronique du compte.
+    identifier: str = Field(min_length=1, max_length=254)
+
+
 class PasswordResetConfirmPayload(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     new_password: NewPassword
+
+
+class PinResetConfirmPayload(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_pin: NewPin
 
 
 class TokenResponse(BaseModel):

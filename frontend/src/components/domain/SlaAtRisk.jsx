@@ -30,7 +30,6 @@ export default function SlaAtRisk({ limit = 8, className = "" }) {
             ? `${num(breached)} hors délai · ${num(rows.length - breached)} à moins de 25 % du délai`
             : "incidents iTop proches de leur objectif de résolution"
         }
-        accent={breached ? "var(--sev-critical)" : rows.length ? "var(--sev-medium)" : "var(--state-up)"}
         to="/incidents"
         toLabel="Incidents"
         className={className}

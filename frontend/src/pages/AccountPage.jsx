@@ -101,7 +101,7 @@ export default function AccountPage() {
   };
 
   return (
-    <div className="space-y-2.5" style={{ maxWidth: 900 }}>
+    <div className="space-y-2.5">
       <PageHeader title="Mon compte" subtitle="Identifiants, sécurité et préférences d'affichage" />
 
       {feedback && (
@@ -192,7 +192,7 @@ export default function AccountPage() {
           </div>
         </Panel>
 
-        <Panel title="Notifications navigateur">
+        <Panel title="Notifications navigateur" bodyClassName="flex flex-col justify-center">
           <p className="text-[12px] mb-2" style={{ color: "var(--ink-2)" }}>
             Recevez les incidents critiques même lorsque l'onglet n'est pas au premier
             plan. Seules les gravités {" "}

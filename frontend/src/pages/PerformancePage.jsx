@@ -7,9 +7,6 @@ import { FleetStatesChart } from "../components/domain/FleetInsights";
 import Panel from "../components/ui/Panel";
 import Stat from "../components/ui/Stat";
 import { LineChart } from "../components/charts";
-import KpiCatalogTiles from "../components/domain/KpiCatalogTiles";
-import { PERMISSIONS } from "../lib/permissions";
-import { usePermission } from "../hooks/useSession";
 import { Meter } from "../components/ui/Stat";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary } from "../components/ui/States";
@@ -104,7 +101,6 @@ export default function PerformancePage() {
   // (AM-30, INC-28). La page n'a plus de « Périmètre » propre — une liste
   // plate de tous les sites — ni de second sélecteur de période.
   const hours = useWindowStore((s) => s.hours);
-  const canCatalog = usePermission(PERMISSIONS.VIEW_KPI_CATALOG);
   // INC-27 : la mesure vient de l'adresse (« ?mesure=latency_ms ») quand on
   // arrive d'une tuile ; sinon Disponibilité, l'indicateur du haut de page.
   const [params, setParams] = useSearchParams();
@@ -210,16 +206,11 @@ export default function PerformancePage() {
         })}
       </div>
 
-      {canCatalog && (
-        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
-          <KpiCatalogTiles ids={["KPI-19", "KPI-21", "KPI-22", "KPI-23", "KPI-24"]} />
-        </div>
-      )}
-
-      <div className="grid grid-cols-12 gap-2.5">
-        <div className="col-span-12 xl:col-span-8 min-w-0">
+      <div className="grid grid-cols-12 gap-2.5 items-stretch">
+        <div className="col-span-12 xl:col-span-8 min-w-0 flex">
           <Panel scope={{ period: "window" }}
             title={meta.label}
+            className="w-full"
             actions={
               <span className="flex items-center gap-3 text-[12px]">
                 {companionMeta && (
@@ -308,7 +299,7 @@ export default function PerformancePage() {
           </Panel>
         </div>
 
-        <div className="col-span-12 xl:col-span-4 min-w-0">
+        <div className="col-span-12 xl:col-span-4 min-w-0 flex">
           <Panel
             title={
               meta.higherIsBetter === true
@@ -324,6 +315,7 @@ export default function PerformancePage() {
             )}`}
             scope={{ period: "window" }}
             flush
+            className="w-full"
           >
             <QueryBoundary
               query={top}
@@ -439,13 +431,14 @@ function LinksAndAgency({ data }) {
   const agency = data?.agency_availability;
   if (!links && !agency) return null;
   return (
-    <div className="grid grid-cols-12 gap-2.5">
+    <div className="grid grid-cols-12 gap-2.5 items-stretch">
       {links && (
-        <div className={`col-span-12 ${agency ? "lg:col-span-7" : ""}`}>
+        <div className={`col-span-12 flex min-w-0 ${agency ? "lg:col-span-7" : ""}`}>
           <Panel
             title="Liens et interfaces"
             scope={{ period: "live" }}
             sources="links"
+            className="w-full"
             subtitle={`état réel des interfaces · ${num(links.nodes)} équipement${pluralS(links.nodes)} mesuré${pluralS(links.nodes)}${
               links.unmeasured_nodes
                 ? ` · ${num(links.unmeasured_nodes)} non mesuré${pluralS(links.unmeasured_nodes)}, exclus (non supervisés ou NetXMS sans réponse)`
@@ -510,7 +503,7 @@ function LinksAndAgency({ data }) {
         </div>
       )}
       {agency && (
-        <div className={`col-span-12 ${links ? "lg:col-span-5" : ""}`}>
+        <div className={`col-span-12 flex min-w-0 ${links ? "lg:col-span-5" : ""}`}>
           <Panel scope={{ period: "live" }}
             title="Indicateurs NetXMS (calcul de l'agence)"
             // INC-42 : ce n'est PAS la disponibilité officielle du NOC ; ce
@@ -518,6 +511,8 @@ function LinksAndAgency({ data }) {
             subtitle={`attributs NetXMS, non recalculés par le NOC · ${num(agency.nodes)} équipement${pluralS(agency.nodes)}${
               agency.computed_at ? ` · calcul du ${dateTime(agency.computed_at)}` : ""
             }`}
+            className="w-full"
+            bodyClassName="flex flex-col justify-center"
           >
             {agencyIncoherent(agency) && (
               <p className="text-[12px] mb-2" style={{ color: "var(--sev-medium)" }} role="status">

@@ -99,7 +99,6 @@ export default function ConsoleView() {
         <div className="xl:col-span-3 min-w-0 flex">
           <Panel scope={{ period: "live" }}
             title="File de traitement"
-            accent="var(--sev-critical)"
             subtitle={[
               summary.data?.oldest_unacknowledged_at
                 ? `plus ancienne non acquittée : ${ageFrom(summary.data.oldest_unacknowledged_at)}`
@@ -166,7 +165,6 @@ export default function ConsoleView() {
 
           <Panel scope={{ period: "live" }}
             title="Équipements hors service"
-            accent="var(--state-down)"
             to="/equipements?state=down"
             flush
           >

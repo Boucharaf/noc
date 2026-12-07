@@ -34,7 +34,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import * as api from "../api/noc";
-import { usePeriodStore, useUiStore, useWindowStore } from "../store/ui";
+import { usePeriodStore, useUiStore } from "../store/ui";
 import { placeParams, useScopeParams } from "../store/scope";
 
 export const REFRESH = Object.freeze({
@@ -510,19 +510,6 @@ export function useKpiTrend(options = {}) {
         resolved: row.resolved ?? null,
       })),
     refetchInterval: useInterval(REFRESH.ANALYTIC),
-  });
-}
-
-/** Référentiel des KPI (backend : kpi_catalog). `ids` : sous-ensemble. */
-export function useKpiCatalog(ids) {
-  const scope = useScopeParams();
-  const hours = useWindowStore((s) => s.hours);
-  const params = { ...scope, hours, ...(ids ? { ids: ids.join(",") } : {}) };
-  return useQuery({
-    queryKey: ["kpi", "catalog", params],
-    queryFn: () => api.kpi.catalog(params),
-    refetchInterval: useInterval(REFRESH.ANALYTIC),
-    retry: (count, error) => error?.response?.status !== 403 && count < 1,
   });
 }
 

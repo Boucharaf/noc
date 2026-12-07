@@ -355,7 +355,7 @@ export default function IncidentsPage() {
           n'a pas de localité propre ; il n'est situé que par l'équipement
           concerné (CI lié, ou équipement cité dans le titre). */}
       {view === "open" && data && (
-        <div className="grid grid-cols-12 gap-2 items-start">
+        <div className="grid grid-cols-12 gap-2 items-stretch">
           <Panel scope={{ period: "live" }}
             title="Ancienneté des tickets ouverts"
             subtitle="en rouge : déjà hors délai (SLA)"
@@ -408,7 +408,7 @@ export default function IncidentsPage() {
       )}
 
       {view === "open" && data && (
-        <div className="grid grid-cols-12 gap-2 items-start">
+        <div className="grid grid-cols-12 gap-2 items-stretch">
           <Panel scope={{ period: "live" }}
             title="Tickets iTop par région"
             // INC-11 : les parts régionales sont calculées sur les tickets

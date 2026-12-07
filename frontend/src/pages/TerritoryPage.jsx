@@ -249,8 +249,8 @@ function SitePanels({ site }) {
   const detail = useGeoSite(site);
   const data = detail.data;
   return (
-    <div className="grid grid-cols-12 gap-2 items-start">
-      <Panel scope={{ period: "live", place: site }} title="Fiche du site" className="col-span-12 lg:col-span-4" accent="var(--accent)">
+    <div className="grid grid-cols-12 gap-2 items-stretch">
+      <Panel scope={{ period: "live", place: site }} title="Fiche du site" className="col-span-12 lg:col-span-4">
         <QueryBoundary query={detail} compact>
           {() => {
             const k = data.kpis;
@@ -391,8 +391,7 @@ export default function TerritoryPage() {
 
       <KpiRow totals={data?.totals} level={level} count={data?.rows?.length} query={breakdown} />
 
-      {/* items-start : un panneau court ne s'étire pas à la hauteur de la carte. */}
-      <div className="grid grid-cols-12 gap-2 items-start">
+      <div className="grid grid-cols-12 gap-2 items-stretch">
         <Panel scope={{ period: "live" }}
           title={level === "region" ? "Carte des régions" : `Carte — ${title}`}
           subtitle={level === "region" ? "couleur = parc en service · clic pour descendre" : undefined}

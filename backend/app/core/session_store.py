@@ -352,3 +352,49 @@ def consume_password_reset(token: str) -> int | None:
         return None
     redis_client.delete(PASSWORD_RESET_USER_KEY.format(user_id=user_id))
     return user_id
+
+
+# --- Réinitialisation du PIN par courriel ----------------------------------
+# Même durée et même usage unique que pour un mot de passe, mais namespace
+# séparé : une demande de reset ne doit jamais pouvoir changer l'autre facteur.
+PIN_RESET_TTL_SECONDS = PASSWORD_RESET_TTL_SECONDS
+PIN_RESET_KEY = "pinreset:{digest}"
+PIN_RESET_USER_KEY = "pinreset_user:{user_id}"
+
+
+def store_pin_reset(user_id: int) -> str:
+    """Crée un jeton PIN à usage unique et annule le précédent du compte."""
+    import secrets
+
+    token = secrets.token_urlsafe(32)
+    digest = _token_digest(token)
+    user_key = PIN_RESET_USER_KEY.format(user_id=user_id)
+    previous = redis_client.get(user_key)
+    if previous:
+        if isinstance(previous, bytes):
+            previous = previous.decode()
+        redis_client.delete(PIN_RESET_KEY.format(digest=previous))
+    redis_client.set(
+        PIN_RESET_KEY.format(digest=digest),
+        str(user_id),
+        ex=PIN_RESET_TTL_SECONDS,
+    )
+    redis_client.set(user_key, digest, ex=PIN_RESET_TTL_SECONDS)
+    return token
+
+
+def consume_pin_reset(token: str) -> int | None:
+    """Consomme atomiquement le jeton PIN; retourne le compte ou None."""
+    if not token:
+        return None
+    value = redis_client.getdel(PIN_RESET_KEY.format(digest=_token_digest(token)))
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        value = value.decode()
+    try:
+        user_id = int(value)
+    except (TypeError, ValueError):
+        return None
+    redis_client.delete(PIN_RESET_USER_KEY.format(user_id=user_id))
+    return user_id

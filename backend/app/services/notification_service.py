@@ -378,6 +378,61 @@ def send_password_reset_email(address: str, name: str, link: str, minutes: int) 
         return False
 
 
+def send_pin_reset_email(address: str, name: str, link: str, minutes: int) -> bool:
+    """Envoie un lien ponctuel pour choisir un nouveau code PIN."""
+    if not SMTP_HOST:
+        logger.warning("Réinitialisation PIN demandée mais courriel non configuré (SMTP_HOST vide)")
+        return False
+    subject = "NOC ANPTIC — réinitialisation de votre code PIN"
+    text = (
+        f"Bonjour {name},\n\n"
+        "Une réinitialisation du code PIN de votre compte NOC a été demandée.\n"
+        f"Pour choisir un nouveau code PIN, ouvrez ce lien (valable {minutes} minutes, "
+        f"une seule fois) :\n\n{link}\n\n"
+        "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre code PIN "
+        "actuel reste valable. Prévenez le Chef NOC si cela se reproduit.\n"
+    )
+    safe_name = html.escape(name)
+    safe_link = html.escape(link, quote=True)
+    body = (
+        f"<p>Bonjour {safe_name},</p>"
+        "<p>Une réinitialisation du code PIN de votre compte NOC a été demandée.</p>"
+        f'<p><a href="{safe_link}">Choisir un nouveau code PIN</a> '
+        f"(lien valable {minutes} minutes, une seule fois).</p>"
+        "<p>Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre code "
+        "PIN actuel reste valable. Prévenez le Chef NOC si cela se reproduit.</p>"
+    )
+    try:
+        _deliver(subject, body, text, [address])
+        return True
+    except Exception as exc:  # noqa: BLE001 — la réponse HTTP ne doit pas révéler le compte
+        logger.error("Courriel de réinitialisation PIN non envoyé : %s", exc)
+        return False
+
+
+def send_pin_reset_completed_email(address: str, name: str) -> bool:
+    """Avis au titulaire après réinitialisation du PIN."""
+    if not SMTP_HOST:
+        return False
+    text = (
+        f"Bonjour {name},\n\n"
+        "Le code PIN de votre compte NOC vient d'être réinitialisé et toutes vos sessions "
+        "ont été fermées.\n\nSi vous n'êtes pas à l'origine de ce changement, prévenez "
+        "immédiatement le Chef NOC ou le support.\n"
+    )
+    try:
+        _deliver(
+            "NOC ANPTIC — code PIN modifié",
+            f"<p>{html.escape(text).replace(chr(10), '<br>')}</p>",
+            text,
+            [address],
+        )
+        return True
+    except Exception:  # noqa: BLE001
+        logger.exception("Avis de changement de PIN non envoyé")
+        return False
+
+
 def send_test_email(recipients: list[str], requested_by: str) -> None:
     """Courriel de vérification demandé par le Chef NOC.
 

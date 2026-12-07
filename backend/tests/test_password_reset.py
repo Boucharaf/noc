@@ -1,10 +1,10 @@
-"""Réinitialisation du mot de passe par courriel (INC-45).
+"""Réinitialisation du mot de passe et du PIN par courriel (INC-45).
 
 Ce qui doit tenir :
   * le jeton n'est stocké qu'en empreinte, sert une seule fois, et une
     nouvelle demande annule la précédente ;
   * la demande répond la MÊME chose que le compte existe ou non ;
-  * la confirmation change le mot de passe et coupe toutes les sessions ;
+  * la confirmation change le secret demandé et coupe toutes les sessions ;
   * un jeton faux ou déjà utilisé est refusé.
 """
 import pytest
@@ -81,13 +81,29 @@ def db():
 
 @pytest.fixture
 def client(db, redis, monkeypatch):
+    monkeypatch.setattr(auth_service, "JWT_SECRET", "test-secret-key-for-pin-reset" * 2)
     sent = []
+    pin_sent = []
+    pin_completed = []
     monkeypatch.setattr(
         notification_service, "send_password_reset_email",
         lambda address, name, link, minutes: sent.append((address, link)) or True,
     )
+    monkeypatch.setattr(
+        notification_service, "send_pin_reset_email",
+        lambda address, name, link, minutes: pin_sent.append((address, link)) or True,
+    )
+    monkeypatch.setattr(
+        notification_service, "send_pin_reset_completed_email",
+        lambda address, name: pin_completed.append(address) or True,
+    )
     revoked = []
     monkeypatch.setattr(session_store, "revoke_all_sessions", revoked.append)
+    cleared_pin_failures = []
+    monkeypatch.setattr(
+        session_store, "clear_pin_failures",
+        lambda ip, username, device=None: cleared_pin_failures.append((ip, username, device)),
+    )
     # Journal d'audit capturé (sa table utilise JSONB, propre à PostgreSQL).
     audited = []
     monkeypatch.setattr(
@@ -97,7 +113,12 @@ def client(db, redis, monkeypatch):
     app.include_router(auth_routes.router)
     app.dependency_overrides[get_db] = lambda: db
     test_client = TestClient(app)
-    test_client.sent, test_client.revoked, test_client.audited = sent, revoked, audited
+    test_client.sent = sent
+    test_client.pin_sent = pin_sent
+    test_client.pin_completed = pin_completed
+    test_client.revoked = revoked
+    test_client.cleared_pin_failures = cleared_pin_failures
+    test_client.audited = audited
     return test_client
 
 
@@ -112,6 +133,17 @@ def test_token_is_single_use_and_replaced_by_a_new_request(redis):
     assert session_store.consume_password_reset(second) == 7
     # Usage unique.
     assert session_store.consume_password_reset(second) is None
+
+
+def test_pin_reset_token_is_separate_single_use_and_replaced(redis):
+    first = session_store.store_pin_reset(7)
+    second = session_store.store_pin_reset(7)
+
+    assert not any(first in str(key) or first == value for key, value in redis.values.items())
+    assert session_store.consume_pin_reset(first) is None
+    assert session_store.consume_password_reset(second) is None
+    assert session_store.consume_pin_reset(second) == 7
+    assert session_store.consume_pin_reset(second) is None
 
 
 def test_request_answers_the_same_whether_the_account_exists_or_not(client):
@@ -200,3 +232,98 @@ def test_requests_are_limited_per_account(client):
     ]
     assert codes[:3] == [202, 202, 202]
     assert codes[3:] == [429, 429]
+
+
+def test_pin_request_only_sends_to_an_active_pin_account_with_allowed_role(client, db):
+    db.add_all([
+        User(id=3, username="terrain", full_name="Agent terrain", email="terrain@anptic.bf",
+             role="agent_terrain", pin_hash=auth_service.hash_pin("123456"), is_active=True),
+        User(id=4, username="sans.pin", email="sans-pin@anptic.bf", role="agent_terrain",
+             is_active=True),
+        User(id=5, username="chef", email="chef@anptic.bf", role="chef_noc",
+             pin_hash=auth_service.hash_pin("654321"), is_active=True),
+        User(id=6, username="inactive", email="inactive@anptic.bf", role="agent_terrain",
+             pin_hash=auth_service.hash_pin("123789"), is_active=False),
+    ])
+    db.commit()
+
+    replies = [
+        client.post("/api/auth/pin-reset/request", json={"identifier": identifier})
+        for identifier in ("terrain", "sans.pin", "chef", "inactive", "personne")
+    ]
+
+    assert [reply.status_code for reply in replies] == [202] * 5
+    assert all(reply.json() == replies[0].json() for reply in replies)
+    assert [address for address, _link in client.pin_sent] == ["terrain@anptic.bf"]
+    assert "/reinitialiser-pin#jeton=" in client.pin_sent[0][1]
+
+
+def test_pin_reset_changes_pin_revokes_sessions_and_burns_the_token(client, db):
+    db.add(User(
+        id=3, username="terrain", full_name="Agent terrain", email="terrain@anptic.bf",
+        role="agent_terrain", pin_hash=auth_service.hash_pin("123456"), is_active=True,
+    ))
+    db.commit()
+    client.post("/api/auth/pin-reset/request", json={"identifier": "terrain"})
+    token = client.pin_sent[0][1].split("jeton=")[1]
+
+    done = client.post(
+        "/api/auth/pin-reset/confirm",
+        json={"token": token, "new_pin": "654321"},
+    )
+    assert done.status_code == 204
+    db.expire_all()
+    user = db.get(User, 3)
+    assert user.pin_hash == auth_service.hash_pin("654321")
+    assert client.revoked == [3]
+    assert client.cleared_pin_failures[0][1] == "terrain"
+    assert client.pin_completed == ["terrain@anptic.bf"]
+    assert client.audited == ["auth.pin_reset_requested", "auth.pin_reset_completed"]
+
+    again = client.post(
+        "/api/auth/pin-reset/confirm",
+        json={"token": token, "new_pin": "654322"},
+    )
+    assert again.status_code == 400
+
+
+def test_pin_reset_refuses_a_pin_already_used_by_another_account(client, db):
+    db.add_all([
+        User(id=3, username="terrain", email="terrain@anptic.bf", role="agent_terrain",
+             pin_hash=auth_service.hash_pin("123456"), is_active=True),
+        User(id=4, username="autre", role="agent_terrain",
+             pin_hash=auth_service.hash_pin("654321"), is_active=True),
+    ])
+    db.commit()
+    client.post("/api/auth/pin-reset/request", json={"identifier": "terrain"})
+    token = client.pin_sent[0][1].split("jeton=")[1]
+
+    conflict = client.post(
+        "/api/auth/pin-reset/confirm",
+        json={"token": token, "new_pin": "654321"},
+    )
+
+    assert conflict.status_code == 409
+    assert session_store.consume_pin_reset(token) is None
+    assert client.audited == ["auth.pin_reset_requested", "auth.pin_reset_failed"]
+
+
+def test_pin_reset_rejects_invalid_tokens_and_non_six_digit_codes(client, db):
+    db.add(User(
+        id=3, username="terrain", email="terrain@anptic.bf", role="agent_terrain",
+        pin_hash=auth_service.hash_pin("123456"), is_active=True,
+    ))
+    db.commit()
+    forged = client.post(
+        "/api/auth/pin-reset/confirm",
+        json={"token": "x" * 43, "new_pin": "654321"},
+    )
+    assert forged.status_code == 400
+
+    client.post("/api/auth/pin-reset/request", json={"identifier": "terrain"})
+    token = client.pin_sent[0][1].split("jeton=")[1]
+    invalid_pin = client.post(
+        "/api/auth/pin-reset/confirm",
+        json={"token": token, "new_pin": "12345"},
+    )
+    assert invalid_pin.status_code == 422

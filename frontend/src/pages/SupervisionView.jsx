@@ -148,8 +148,8 @@ export default function SupervisionView() {
       <KpiRow />
 
       {/* Z3 — tendance (8 col) et parc par statut (4 col) */}
-      <div className="grid grid-cols-12 gap-3.5">
-        <div className="col-span-12 xl:col-span-8 min-w-0">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
+        <div className="col-span-12 xl:col-span-8 min-w-0 flex">
           <Panel
             title="Tendance réseau"
             scope={{ period: "window" }}
@@ -157,6 +157,7 @@ export default function SupervisionView() {
             subtitle={`moyenne sur ${series.data?.contributing_nodes ?? 0} équipement${pluralS(series.data?.contributing_nodes)} mesuré${pluralS(series.data?.contributing_nodes)}`}
             to="/performance"
             toLabel="Analyser"
+            className="w-full"
             actions={
               <FilterSelect
                 ariaLabel="Métrique affichée"
@@ -198,8 +199,8 @@ export default function SupervisionView() {
             </QueryBoundary>
           </Panel>
         </div>
-        <div className="col-span-12 xl:col-span-4 min-w-0">
-          <Panel title="Parc supervisé" to="/equipements" scope={{ period: "live" }} sources="fleet">
+        <div className="col-span-12 xl:col-span-4 min-w-0 flex">
+          <Panel title="Parc supervisé" to="/equipements" scope={{ period: "live" }} sources="fleet" className="w-full">
             <div className="flex items-center gap-5">
               <Donut
                 size={150}
@@ -226,16 +227,16 @@ export default function SupervisionView() {
       </div>
 
       {/* Z4 — alertes à traiter (7 col) · Z5 — SLA en danger (5 col) */}
-      <div className="grid grid-cols-12 gap-3.5 items-start">
-        <div className="col-span-12 xl:col-span-7 min-w-0">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
+        <div className="col-span-12 xl:col-span-7 min-w-0 flex">
           <Panel
             title="Alertes en cours"
             scope={{ period: "live" }}
-            accent="var(--sev-high)"
             to="/alertes"
             toLabel="Toute la file"
             sources="alerts"
             flush
+            className="w-full"
           >
             {/* Résumé de la file en tête de liste : un seul bloc pour les
                 alertes (anciennement deux panneaux voisins). */}
@@ -295,14 +296,14 @@ export default function SupervisionView() {
             </QueryBoundary>
           </Panel>
         </div>
-        <div className="col-span-12 xl:col-span-5 min-w-0 space-y-3.5">
-          <SlaAtRisk limit={6} />
+        <div className="col-span-12 xl:col-span-5 min-w-0 flex">
+          <SlaAtRisk limit={6} className="w-full" />
         </div>
       </div>
 
       {/* Z6 — sources et qualité des données (4 col) · Z7 — équipements à
           traiter (8 col, INC-16 : fusion « HS » et « les plus alertants ») */}
-      <div className="grid grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
         <div className="col-span-12 lg:col-span-4 min-w-0 space-y-3.5">
           <Panel scope={{ period: "live", place: "Tout le réseau" }}
             title="Collecte ETL"
@@ -330,15 +331,15 @@ export default function SupervisionView() {
           </Panel>
           <DataQuality />
         </div>
-        <div className="col-span-12 lg:col-span-8 min-w-0">
+        <div className="col-span-12 lg:col-span-8 min-w-0 flex">
           <Panel
             title="Équipements à traiter"
             scope={{ period: "live" }}
             subtitle="hors service ou en alerte · les plus urgents d'abord"
-            accent="var(--state-down)"
             to="/equipements?state=down"
             flush
             sources="fleet"
+            className="w-full"
           >
             <QueryBoundary
               query={criticalNodes.isLoading ? criticalNodes : topNodes}
@@ -381,7 +382,7 @@ export default function SupervisionView() {
       {/* Sous le premier écran : le détail */}
       <FleetStatesChart height={170} />
 
-      <div className="grid grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-12 gap-3.5 items-stretch">
         <div className="col-span-12 xl:col-span-7 min-w-0">
           <Panel
             title="Sites les plus touchés"
@@ -450,7 +451,6 @@ export default function SupervisionView() {
         <div className="col-span-12 xl:col-span-5 min-w-0">
           <Panel scope={{ period: "live" }}
             title="Maintenances en cours"
-            accent="var(--state-maintenance)"
             to="/maintenances"
             flush
           >

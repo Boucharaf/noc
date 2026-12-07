@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Delete, Eye, EyeOff, KeyRound, Lock, User } from "lucide-react";
 
 import AuthLayout from "../components/layout/AuthLayout";
@@ -35,24 +35,12 @@ export default function LoginPage() {
   const logoutReason = useAuthStore((s) => s.logoutReason);
   const clearLogoutReason = useAuthStore((s) => s.clearLogoutReason);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   // Attente imposée après trop de tentatives : reprend après actualisation.
   const { lock, remaining, start: startLock } = useLoginLock();
-  const [mode, setMode] = useState(lock?.mode ?? "password");
-  // INC-45 : recours en cas de blocage — contact du support, servi par le
-  // backend (SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_HOURS).
-  const [helpOpen, setHelpOpen] = useState(false);
-  const [support, setSupport] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    auth
-      .support()
-      .then((data) => alive && setSupport(data))
-      .catch(() => alive && setSupport(null));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const initialMode = searchParams.get("mode") === "pin" ? "pin" : "password";
+  const [mode, setMode] = useState(lock?.mode ?? initialMode);
   const [username, setUsername] = useState(lock?.username ?? "");
   const [password, setPassword] = useState("");
   const passwordRef = useRef(null);
@@ -429,67 +417,14 @@ export default function LoginPage() {
             )}
           </form>
 
-          {/* INC-45 : « Mot de passe oublié » et contact du support. */}
+          {/* Chaque mode ouvre son parcours de récupération dédié. */}
           <div style={{ padding: "0 24px 18px", fontSize: 12, color: "#4a5578" }}>
-            {mode === "password" ? (
-              <Link to="/mot-de-passe-oublie" style={{ color: "#006fa8" }}>
-                Mot de passe oublié ?
-              </Link>
-            ) : (
-            <button
-              type="button"
-              onClick={() => setHelpOpen((open) => !open)}
-              aria-expanded={helpOpen}
-              style={{
-                border: "none",
-                background: "none",
-                padding: 0,
-                color: "#006fa8",
-                cursor: "pointer",
-                fontFamily: "inherit",
-                fontSize: 12,
-                textDecoration: "underline",
-              }}
+            <Link
+              to={mode === "pin" ? "/mot-de-passe-oublie?mode=pin" : "/mot-de-passe-oublie"}
+              style={{ color: "#006fa8" }}
             >
-              Code PIN oublié ou bloqué ?
-            </button>
-            )}
-            {mode === "pin" && helpOpen && (
-              <div
-                role="region"
-                aria-label="Aide à la connexion"
-                style={{
-                  marginTop: 8,
-                  padding: "8px 10px",
-                  borderRadius: 6,
-                  background: "#eef4fb",
-                  lineHeight: 1.5,
-                }}
-              >
-                <p style={{ margin: 0 }}>
-                  Le code PIN est réinitialisé par un administrateur du NOC (Chef NOC), qui vous
-                  communique un nouveau code.
-                </p>
-                {support?.email || support?.phone ? (
-                  <p style={{ margin: "6px 0 0" }}>
-                    <strong>Support NOC</strong>
-                    {support.email && (
-                      <>
-                        {" "}· <a href={`mailto:${support.email}`} style={{ color: "#006fa8" }}>{support.email}</a>
-                      </>
-                    )}
-                    {support.phone && (
-                      <>
-                        {" "}· <a href={`tel:${support.phone.replace(/\s/g, "")}`} style={{ color: "#006fa8" }}>{support.phone}</a>
-                      </>
-                    )}
-                    {support.hours && <span style={{ display: "block" }}>{support.hours}</span>}
-                  </p>
-                ) : (
-                  <p style={{ margin: "6px 0 0" }}>Adressez-vous à votre responsable ou au Chef NOC.</p>
-                )}
-              </div>
-            )}
+              {mode === "password" ? "Mot de passe oublié ?" : "Code PIN oublié ou bloqué ?"}
+            </Link>
           </div>
     </AuthLayout>
   );

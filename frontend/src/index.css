@@ -472,12 +472,23 @@ body {
 }
 
 .panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   padding: 8px 16px 14px;
   min-height: 0;
   overflow: auto;
 }
 .panel-body-flush {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+/* Centre les contenus courts dans une carte étirée, sans décaler les contenus longs. */
+.panel-body > :only-child,
+.panel-body-flush > :only-child {
+  margin-block: auto;
 }
 
 /* --- Tuile d'indicateur (AM-04, zone Z2) ----------------------------
@@ -510,9 +521,23 @@ body {
 }
 
 .panel-body-flush {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   padding: 0;
   min-height: 0;
   overflow: auto;
+}
+
+/* La dernière rangée de KPI s'étire elle aussi jusqu'au bord disponible. */
+.kpi-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kpi-grid > * {
+  flex: 1 1 170px;
+  min-width: 0;
 }
 
 /* --- Tableaux --------------------------------------------------------

@@ -84,7 +84,7 @@ export default function NodesPage() {
       />
 
       {/* --- Compteurs cliquables --- */}
-      <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+      <div className="kpi-grid">
         <button
           type="button"
           className="panel px-2.5 py-2 text-left"

@@ -23,9 +23,6 @@ import {
   useOverview,
 } from "../hooks/queries";
 import { HourHeatmap } from "../components/charts";
-import KpiCatalogTiles from "../components/domain/KpiCatalogTiles";
-import { PERMISSIONS } from "../lib/permissions";
-import { usePermission } from "../hooks/useSession";
 import { useWindowStore, windowLabel } from "../store/ui";
 
 /**
@@ -75,7 +72,6 @@ export default function AlertsPage() {
   const obsolete = overview.data?.alerts_obsolete ?? 0;
   // INC-25 : heure d'apparition, sur la seule période choisie.
   const hours = useWindowStore((s) => s.hours);
-  const canCatalog = usePermission(PERMISSIONS.VIEW_KPI_CATALOG);
   const hourly = useHourDistribution(hours);
   const flapping = useFlapping();
   const unstable = flapping.data?.available ? flapping.data.rows : [];
@@ -213,13 +209,7 @@ export default function AlertsPage() {
         </Notice>
       )}
 
-      {canCatalog && (
-        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
-          <KpiCatalogTiles ids={["KPI-11", "KPI-12", "KPI-13", "KPI-14"]} />
-        </div>
-      )}
-
-      <div className="grid grid-cols-12 gap-2 items-start">
+      <div className="grid grid-cols-12 gap-2 items-stretch">
         <Panel scope={{ period: "live" }}
           title="Depuis combien de temps durent les alertes en cours ?"
           subtitle="en rouge : la part des alertes critiques"
@@ -268,28 +258,12 @@ export default function AlertsPage() {
           </QueryBoundary>
         </Panel>
         <Panel
-          title="Heure d'apparition des alertes"
-          scope={{ period: "window" }}
-          subtitle={
-            hourTotal
-              ? `${num(hourTotal)} alerte${pluralS(hourTotal)} apparue${pluralS(hourTotal)} sur ${windowLabel(hours)} · ${Math.round(
-                  (100 * offHours) / hourTotal,
-                )} % hors heures ouvrées · survol : nombre par heure (GMT)`
-              : `aucune alerte active apparue sur ${windowLabel(hours)}`
-          }
-          className="col-span-12"
+          scope={{ period: "live" }}
+          title="Par outil"
+          subtitle="alertes actives · clic pour filtrer"
+          className="col-span-12 xl:col-span-4"
+          bodyClassName="flex flex-col justify-center"
         >
-          <QueryBoundary
-            query={hourly}
-            compact
-            minHeight={64}
-            empty={() => hourTotal === 0}
-            emptyMessage="Aucune alerte apparue sur la période"
-          >
-            {() => <HourHeatmap data={hourRows} />}
-          </QueryBoundary>
-        </Panel>
-        <Panel scope={{ period: "live" }} title="Par outil" subtitle="alertes actives · clic pour filtrer" className="col-span-12 xl:col-span-4">
           <QueryBoundary query={byTool} compact empty={(d) => !d?.length} emptyMessage="Aucune alerte active">
             {(rows) => {
               const max = Math.max(1, ...rows.map((row) => row.count));
@@ -323,6 +297,28 @@ export default function AlertsPage() {
                 </ul>
               );
             }}
+          </QueryBoundary>
+        </Panel>
+        <Panel
+          title="Heure d'apparition des alertes"
+          scope={{ period: "window" }}
+          subtitle={
+            hourTotal
+              ? `${num(hourTotal)} alerte${pluralS(hourTotal)} apparue${pluralS(hourTotal)} sur ${windowLabel(hours)} · ${Math.round(
+                  (100 * offHours) / hourTotal,
+                )} % hors heures ouvrées · survol : nombre par heure (GMT)`
+              : `aucune alerte active apparue sur ${windowLabel(hours)}`
+          }
+          className="col-span-12"
+        >
+          <QueryBoundary
+            query={hourly}
+            compact
+            minHeight={64}
+            empty={() => hourTotal === 0}
+            emptyMessage="Aucune alerte apparue sur la période"
+          >
+            {() => <HourHeatmap data={hourRows} />}
           </QueryBoundary>
         </Panel>
       </div>

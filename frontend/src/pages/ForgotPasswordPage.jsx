@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import AuthLayout from "../components/layout/AuthLayout";
 import { Notice } from "../components/ui/Controls";
@@ -14,6 +14,8 @@ import { clock } from "../hooks/useLoginLock";
  * dit donc jamais si l'identifiant est connu.
  */
 export default function ForgotPasswordPage() {
+  const [searchParams] = useSearchParams();
+  const isPinReset = searchParams.get("mode") === "pin";
   const [identifier, setIdentifier] = useState("");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState(null);
@@ -38,7 +40,8 @@ export default function ForgotPasswordPage() {
     return () => clearTimeout(timer);
   }, [wait]);
 
-  const noMail = support?.password_reset_by_email === false;
+  const noMail =
+    support?.[isPinReset ? "pin_reset_by_email" : "password_reset_by_email"] === false;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -46,7 +49,8 @@ export default function ForgotPasswordPage() {
     setPending(true);
     setError(null);
     try {
-      const data = await auth.requestPasswordReset(identifier.trim());
+      const requestReset = isPinReset ? auth.requestPinReset : auth.requestPasswordReset;
+      const data = await requestReset(identifier.trim());
       setMessage(data?.message);
     } catch (failure) {
       const seconds = failure.response?.data?.detail?.retry_after_seconds;
@@ -61,20 +65,20 @@ export default function ForgotPasswordPage() {
     <AuthLayout>
       <div style={{ padding: 24, color: "#4a5578", fontSize: 12, lineHeight: 1.5 }}>
         <h1 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 600, color: "#172238" }}>
-          Mot de passe oublié
+          {isPinReset ? "Code PIN oublié ou bloqué" : "Mot de passe oublié"}
         </h1>
         {message ? (
           <Notice tone="success">{message}</Notice>
         ) : noMail ? (
           <Notice tone="warning">
             L'envoi de courriels n'est pas configuré sur ce serveur. Demandez au Chef NOC de
-            réinitialiser votre mot de passe.
+            réinitialiser votre {isPinReset ? "code PIN" : "mot de passe"}.
           </Notice>
         ) : (
           <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <label htmlFor="reset-identifier">
               Saisissez votre identifiant ou votre adresse électronique : un lien pour choisir un
-              nouveau mot de passe vous sera envoyé.
+              nouveau {isPinReset ? "code PIN" : "mot de passe"} vous sera envoyé.
             </label>
             <input
               id="reset-identifier"
@@ -99,8 +103,9 @@ export default function ForgotPasswordPage() {
               {pending ? "Envoi…" : "Recevoir un lien"}
             </button>
             <span style={{ color: "#5c6488" }}>
-              Pas d'adresse sur votre compte, ou connexion par code PIN seulement ? Adressez-vous au
-              Chef NOC.
+              {isPinReset
+                ? "Si vous n'avez plus accès à l'adresse électronique de votre compte, adressez-vous au Chef NOC."
+                : "Pas d'adresse sur votre compte, ou connexion par code PIN seulement ? Adressez-vous au Chef NOC."}
             </span>
           </form>
         )}
@@ -116,7 +121,10 @@ export default function ForgotPasswordPage() {
             {support.hours && <span style={{ display: "block" }}>{support.hours}</span>}
           </p>
         )}
-        <Link to="/connexion" style={{ display: "block", marginTop: 14, textAlign: "center", color: "#006fa8" }}>
+        <Link
+          to={isPinReset ? "/connexion?mode=pin" : "/connexion"}
+          style={{ display: "block", marginTop: 14, textAlign: "center", color: "#006fa8" }}
+        >
           Retour à la connexion
         </Link>
       </div>
