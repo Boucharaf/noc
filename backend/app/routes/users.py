@@ -40,8 +40,8 @@ def _forbid_self_lockout(user_id: int, admin: User) -> None:
         raise HTTPException(
             status_code=403,
             detail=(
-                "Vous ne pouvez ni changer votre propre rôle ni désactiver votre "
-                "propre compte : demandez-le à un autre Chef NOC."
+                "Vous ne pouvez ni changer votre propre rôle, ni désactiver ou "
+                "supprimer votre propre compte : demandez-le à un autre Chef NOC."
             ),
         )
 
@@ -129,6 +129,32 @@ def deactivate_user(
     audit_service.record(
         db, "user.deactivated", actor=admin, target=_username(db, user_id),
         detail={"user_id": user_id}, request=request,
+    )
+
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role(*_MANAGE_USERS)),
+):
+    """Suppression définitive — la désactivation reste le geste ordinaire.
+
+    Les sessions sont coupées AVANT la suppression : un jeton encore valide
+    ne doit pas survivre au compte, même le temps d'être rejeté.
+    """
+    _forbid_self_lockout(user_id, admin)
+    session_store.revoke_all_sessions(user_id)
+    deleted = user_service.delete_user(db, user_id)
+    audit_service.record(
+        db, "user.deleted", actor=admin, target=deleted["username"],
+        detail={
+            "user_id": user_id,
+            "full_name": deleted["full_name"],
+            "role": deleted["role"],
+        },
+        request=request,
     )
 
 

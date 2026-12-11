@@ -28,6 +28,8 @@ Pour **installer et lancer** la plateforme, voir le
 | 12 | [Reprendre le projet](12-reprise-du-projet.md) | Une nouvelle équipe arrive : quoi récupérer, comment démarrer, quels pièges éviter ? |
 | 13 | [Mise en service des données](13-mise-en-service-des-donnees.md) | Le dump NetXMS arrive : toutes les commandes, dans l'ordre, et ce qu'on doit voir à chaque étape. |
 | 14 | [Formules des métriques et KPI](14-formules-des-metriques.md) | Comment les 29 KPI et les principales métriques affichées sont calculés ; lesquels sont disponibles ou non évaluables ? |
+| 15 | [Lancement sur une VM de test](15-lancement-sur-vm.md) | Quelles commandes lancent le NOC et chacun des outils de laboratoire sur une VM, avant la mise en production ? |
+| 16 | [Mise en service outil par outil](16-mise-en-service-par-outil.md) | Pour chaque outil, en laboratoire puis en production : les étapes dans l'ordre, les contrôles à blanc, les tests de compte et les erreurs connues. |
 
 Deux documents historiques restent à la racine et sont cités par les
 chapitres : [ARCHITECTURE.md](../ARCHITECTURE.md) (le raisonnement complet

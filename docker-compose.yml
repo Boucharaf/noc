@@ -508,7 +508,12 @@ services:
     # shared_buffers et 100 connexions).
     command: ["postgres", "-c", "shared_buffers=48MB", "-c", "max_connections=60",
               "-c", "work_mem=2MB", "-c", "maintenance_work_mem=32MB"]
-    mem_limit: 300m
+    # 1 Go et non 300 Mo : l'import initial du schéma (create.sql.gz, ~4 Mo
+    # compressés) dépasse 300 Mo. Le noyau tue alors PostgreSQL en plein
+    # import, la base reste avec ses tables mais sans données, et
+    # zabbix-server redémarre en boucle (« its "users" table is empty »).
+    # En marche normale, la base consomme bien moins.
+    mem_limit: 1g
     volumes:
       - zabbix_pgdata:/var/lib/postgresql/data
     healthcheck:

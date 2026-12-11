@@ -188,6 +188,10 @@ CREATE TABLE IF NOT EXISTS ops_audit_log (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Nom de l'auteur figé à l'écriture : un compte supprimé met user_id à NULL,
+-- le journal doit continuer de dire qui a fait quoi (migration 0016).
+ALTER TABLE ops_audit_log ADD COLUMN IF NOT EXISTS actor_name TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_ops_audit_created
     ON ops_audit_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ops_audit_user

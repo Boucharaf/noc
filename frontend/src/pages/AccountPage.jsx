@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 
 import Panel from "../components/ui/Panel";
-import { Field, Notice, Segmented } from "../components/ui/Controls";
+import { Field, Notice, PasswordInput, Segmented } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { Badge } from "../components/ui/Badge";
 import { DefRow } from "../components/ui/Stat";
@@ -381,9 +381,7 @@ function IdentityPanel({ user, onSaved, onLogout }) {
             required
             hint="Exigé pour changer d'identifiant : c'est votre moyen de connexion qui change."
           >
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
               autoComplete="current-password"
@@ -450,18 +448,14 @@ export function PasswordPanel({ onChanged }) {
       <form onSubmit={changePassword} className="space-y-2.5">
         {error && <Notice tone="error">{error}</Notice>}
         <Field label="Mot de passe actuel" required>
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
             value={currentPassword}
             onChange={(event) => setCurrentPassword(event.target.value)}
             autoComplete="current-password"
           />
         </Field>
         <Field label="Nouveau mot de passe" required hint="12 caractères minimum.">
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
             autoComplete="new-password"
@@ -474,9 +468,7 @@ export function PasswordPanel({ onChanged }) {
             confirmation && confirmation !== newPassword ? "Les deux saisies diffèrent." : null
           }
         >
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
             autoComplete="new-password"

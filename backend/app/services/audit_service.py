@@ -3,7 +3,7 @@ Journal d'audit — qui a fait quoi, quand, depuis où.
 
 CE QUI EST TRACÉ : ce qui donne ou retire un accès, et ce qui change une
 règle de mesure. Connexions (réussies et refusées), comptes créés, modifiés,
-désactivés, mots de passe et PIN fixés, sessions coupées, objectifs SLA
+désactivés, supprimés, mots de passe et PIN fixés, sessions coupées, objectifs SLA
 modifiés, déconnexions, accès refusés, rapports téléchargés, essais de
 notification. Les autres lectures ne le sont pas : elles n'engagent personne et
 noieraient le journal.
@@ -52,6 +52,7 @@ ACTIONS = {
     "user.created": "Compte créé",
     "user.updated": "Compte modifié",
     "user.deactivated": "Compte désactivé",
+    "user.deleted": "Compte supprimé",
     "user.password_reset": "Mot de passe réinitialisé",
     "user.pin_reset": "PIN réinitialisé",
     "sla.target_updated": "Objectif SLA modifié",
@@ -82,6 +83,7 @@ def record(
         db.add(
             AuditLog(
                 user_id=actor.id if actor is not None else None,
+                actor_name=(actor.full_name or actor.username) if actor is not None else None,
                 action=action,
                 target=target,
                 detail=detail or None,
@@ -125,7 +127,9 @@ def list_entries(
                 "action": entry.action,
                 "label": ACTIONS.get(entry.action, entry.action),
                 "user_id": entry.user_id,
-                "user": full_name or username,
+                # Le nom courant d'abord ; le nom figé quand le compte a
+                # été supprimé depuis.
+                "user": full_name or username or entry.actor_name,
                 "target": entry.target,
                 "detail": entry.detail or {},
                 "ip": entry.ip_address,

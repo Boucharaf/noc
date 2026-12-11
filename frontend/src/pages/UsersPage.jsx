@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { KeyRound, Lock, Mail, Pencil, Send, ShieldOff, UserPlus } from "lucide-react";
+import { KeyRound, Lock, Mail, Pencil, Send, ShieldOff, Trash2, UserPlus } from "lucide-react";
 
 import Panel from "../components/ui/Panel";
 import { Badge } from "../components/ui/Badge";
@@ -30,13 +30,13 @@ import {
  *
  * Comportements imposés par le backend, expliqués dans l'interface :
  *
- * · un compte n'est jamais SUPPRIMÉ, seulement désactivé — supprimer une
- *   ligne de `noc_user` casserait la traçabilité « qui a résolu cet
- *   incident » (user_service.deactivate_user) ;
+ * · la DÉSACTIVATION est le geste ordinaire (réversible) ; la SUPPRESSION
+ *   est définitive. Le journal d'audit garde le nom de l'auteur même après
+ *   suppression (ops_audit_log.actor_name, user_service.delete_user) ;
  * · changer le rôle d'un compte RÉVOQUE ses sessions en cours, parce que
  *   les jetons émis portent l'ancien rôle ;
  * · un Chef NOC ne change pas son propre rôle et ne désactive pas son
- *   propre compte : le dernier Chef NOC laisserait sinon la plateforme sans
+ *   propre compte, ni ne le supprime : le dernier Chef NOC laisserait sinon la plateforme sans
  *   personne pour créer un compte.
  */
 
@@ -65,6 +65,7 @@ export default function UsersPage() {
   const [pinFor, setPinFor] = useState(null);
   const [passwordFor, setPasswordFor] = useState(null);
   const [toDeactivate, setToDeactivate] = useState(null);
+  const [toDelete, setToDelete] = useState(null);
   const [feedback, setFeedback] = useState(null);
 
   const rows = useMemo(() => {
@@ -278,6 +279,16 @@ export default function UsersPage() {
                               <ShieldOff size={12} />
                             </button>
                           )}
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              title="Supprimer ce compte"
+                              onClick={() => setToDelete(user)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -365,6 +376,28 @@ export default function UsersPage() {
             setFeedback({ tone: "error", message: errorMessage(error) });
           }
           setToDeactivate(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(toDelete)}
+        onClose={() => setToDelete(null)}
+        pending={actions.remove.isPending}
+        title="Supprimer le compte"
+        message={
+          toDelete
+            ? `Le compte ${toDelete.full_name || toDelete.username} sera supprimé définitivement : ses sessions seront coupées et il ne pourra pas être réactivé. Le journal d'audit conserve ses actions passées sous son nom.${toDelete.is_active ? " Pour un départ temporaire, préférez la désactivation." : ""}`
+            : ""
+        }
+        confirmLabel="Supprimer définitivement"
+        onConfirm={async () => {
+          try {
+            await actions.remove.mutateAsync(toDelete.id);
+            done("Compte supprimé.");
+          } catch (error) {
+            setFeedback({ tone: "error", message: errorMessage(error) });
+          }
+          setToDelete(null);
         }}
       />
     </div>

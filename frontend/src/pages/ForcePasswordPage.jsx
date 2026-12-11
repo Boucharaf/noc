@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import Panel from "../components/ui/Panel";
-import { Field, Notice } from "../components/ui/Controls";
+import { Field, Notice, PasswordInput } from "../components/ui/Controls";
 import { auth } from "../api/noc";
 import { errorMessage } from "../api/client";
 import { useAuthStore } from "../store/auth";
@@ -64,9 +64,7 @@ function FirstLoginPanel({ currentUsername, onChanged }) {
       <form onSubmit={submit} className="space-y-2.5" noValidate>
         {error && <Notice tone="error">{error}</Notice>}
         <Field label="Mot de passe provisoire" required>
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
             value={currentPassword}
             onChange={(event) => setCurrentPassword(event.target.value)}
             autoComplete="current-password"
@@ -98,9 +96,7 @@ function FirstLoginPanel({ currentUsername, onChanged }) {
                 : null
           }
         >
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
             autoComplete="new-password"
@@ -112,9 +108,7 @@ function FirstLoginPanel({ currentUsername, onChanged }) {
           required
           error={confirmation && confirmation !== newPassword ? "Les deux saisies diffèrent." : null}
         >
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
             autoComplete="new-password"

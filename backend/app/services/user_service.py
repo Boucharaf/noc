@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import VALID_ROLES
-from app.models import User
+from app.models import AuditLog, User
 from app.services import auth_service
 
 # Champs facultatifs : None les EFFACE. C'est ainsi qu'on retire un téléphone
@@ -163,11 +163,9 @@ def update_self(db: Session, user: User, payload: dict) -> dict:
 
 
 def deactivate_user(db: Session, user_id: int) -> None:
-    """Désactivation, jamais suppression.
+    """Désactivation : le compte reste en base, réactivable.
 
-    Un compte supprimé laisserait des lignes anonymes dans le journal
-    d'audit (ops_audit_log) : la traçabilité « qui a fait quoi »
-    disparaîtrait avec lui.
+    À préférer à la suppression pour un départ temporaire ou incertain.
     """
     user = db.get(User, user_id)
     if user is None:
@@ -176,3 +174,25 @@ def deactivate_user(db: Session, user_id: int) -> None:
     user.pin_hash = None  # le PIN d'un compte désactivé ne doit plus ouvrir de session
     user.notify_email = False  # ni continuer à recevoir les alertes
     db.commit()
+
+
+def delete_user(db: Session, user_id: int) -> dict:
+    """Suppression définitive. Rend le compte tel qu'il était, pour l'audit.
+
+    Ce qui disparaît avec lui : ses abonnements aux notifications navigateur
+    (ON DELETE CASCADE). Ce qui reste : ses lignes du journal d'audit et ses
+    rattachements de tickets, dont user_id / created_by passent à NULL — le
+    journal garde le nom de l'auteur dans actor_name, rempli ici pour les
+    lignes antérieures à la migration 0016 qui ne l'auraient pas.
+    Les acquittements et commentaires d'alertes portent déjà un nom en texte.
+    """
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+    snapshot = _serialize(user)
+    db.query(AuditLog).filter(
+        AuditLog.user_id == user_id, AuditLog.actor_name.is_(None)
+    ).update({AuditLog.actor_name: user.full_name or user.username}, synchronize_session=False)
+    db.delete(user)
+    db.commit()
+    return snapshot

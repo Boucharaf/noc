@@ -64,6 +64,7 @@ elle est fermée par défaut.
 | POST | `/users` | chef NOC | Créer un compte |
 | PATCH | `/users/{id}` | chef NOC | Modifier un compte, son rôle |
 | POST | `/users/{id}/deactivate` | chef NOC | Désactiver |
+| DELETE | `/users/{id}` | chef NOC | Supprimer définitivement |
 | POST | `/users/{id}/reset-password` | chef NOC | Mot de passe provisoire |
 | POST | `/users/{id}/reset-pin` | chef NOC | Définir le PIN |
 
@@ -162,7 +163,7 @@ et interventions vit dans Redis (instantané) et chez les outils sources.
 | `ops_notification_log` | Journal des envois (courriel, SMS) |
 | `ops_alert_notified` | Verrou anti-doublon des notifications |
 | `ops_notification_retry` | Envois échoués en attente d'une nouvelle tentative (courriel, SMS), puis envoyés ou abandonnés |
-| `ops_audit_log` | Journal d'audit : connexions (réussies et refusées), comptes créés, modifiés, désactivés, mots de passe et PIN fixés, sessions coupées, objectifs SLA modifiés, rapports figés, purges — auteur, cible, détail (jamais de secret), adresse IP |
+| `ops_audit_log` | Journal d'audit : connexions (réussies et refusées), comptes créés, modifiés, désactivés, supprimés, mots de passe et PIN fixés, sessions coupées, objectifs SLA modifiés, rapports figés, purges — auteur, cible, détail (jamais de secret), adresse IP |
 | `kpi_daily` | Bilan journalier par site (écrit par le collecteur, rattrapé depuis le journal) |
 | `hist_state` | Journal : périodes d'état de chaque équipement et de chaque lien surveillé (écrit par le collecteur) |
 | `hist_alert` | Journal : chaque alerte et chaque ticket iTop, de l'ouverture à la fermeture, avec son premier acquittement (date, auteur, fiabilité de la date) |

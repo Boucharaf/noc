@@ -23,6 +23,7 @@ const TONE = {
   "auth.login_failed": "var(--sev-high)",
   "auth.pin_login_failed": "var(--sev-high)",
   "user.deactivated": "var(--sev-medium)",
+  "user.deleted": "var(--sev-high)",
   "auth.sessions_revoked": "var(--sev-medium)",
 };
 

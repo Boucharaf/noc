@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { Eye, EyeOff, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useSuggestions } from "../../hooks/queries";
@@ -294,6 +294,52 @@ export function Field({ label, hint, error, required, children, className = "" }
         </span>
       )}
     </label>
+  );
+}
+
+/**
+ * Champ de mot de passe avec bouton « afficher / masquer ».
+ *
+ * Masqué par défaut (regard par-dessus l'épaule en salle) ; l'œil permet de
+ * vérifier une saisie longue avant de la valider, surtout quand on CHOISIT
+ * un mot de passe et qu'une faute de frappe verrouillerait le compte.
+ * Mêmes props qu'un <input> ; `type` est géré ici.
+ */
+export function PasswordInput({ className = "input", style, ...props }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div style={{ position: "relative" }}>
+      <input
+        {...props}
+        className={className}
+        style={{ ...style, paddingRight: 34 }}
+        type={visible ? "text" : "password"}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+        aria-pressed={visible}
+        title={visible ? "Masquer" : "Afficher"}
+        style={{
+          position: "absolute",
+          right: 8,
+          top: "50%",
+          transform: "translateY(-50%)",
+          background: "none",
+          border: "none",
+          padding: 2,
+          cursor: "pointer",
+          color: "var(--ink-3)",
+          display: "flex",
+        }}
+      >
+        {visible ? <EyeOff size={14} /> : <Eye size={14} />}
+      </button>
+    </div>
   );
 }
 

@@ -29,7 +29,7 @@ Droits réellement appliqués par le backend :
 | Modifier les cibles SLA | ✅ | ✅ | — | — |
 | Consulter les interventions (ordres de travail iTop) | ✅ | ✅ | ✅ | ✅ |
 | Télécharger le rapport mensuel, consulter et **figer** un rapport | ✅ | ✅ | — | — |
-| **Créer un compte, attribuer un rôle, désactiver, réinitialiser un mot de passe ou un PIN** | — | ✅ | — | — |
+| **Créer un compte, attribuer un rôle, désactiver, supprimer, réinitialiser un mot de passe ou un PIN** | — | ✅ | — | — |
 | Couper les sessions d'un utilisateur | — | ✅ | — | — |
 | Consulter le journal d'audit | — | ✅ | — | — |
 | Consulter et tester la configuration des courriels | — | ✅ | — | — |
@@ -64,7 +64,7 @@ Il sert aussi au dépannage : `--reset-password`, `--list`, et `--role-set`
 
 - **Le Chef NOC** (écran *Utilisateurs*) crée les comptes avec un mot de passe
   provisoire, attribue et change les rôles, réinitialise un mot de passe
-  oublié, définit le PIN d'un agent terrain, désactive un compte, et choisit
+  oublié, définit le PIN d'un agent terrain, désactive ou supprime un compte, et choisit
   qui reçoit les alertes par courriel.
 - **Chaque utilisateur** (écran *Mon compte*) modifie ses identifiants. Changer
   d'identifiant exige de saisir son mot de passe actuel.
@@ -73,9 +73,9 @@ Il sert aussi au dépannage : `--reset-password`, `--list`, et `--role-set`
 
 | Règle | Raison |
 |---|---|
-| Un compte n'est **jamais supprimé**, seulement désactivé | Supprimer effacerait la traçabilité « qui a résolu cet incident ». |
-| Un Chef NOC ne peut **ni changer son propre rôle, ni se désactiver** | Le dernier Chef NOC laisserait sinon la plateforme sans personne pour gérer les comptes. |
-| Changer un rôle, désactiver un compte ou réinitialiser son mot de passe **coupe ses sessions** | Les droits changent immédiatement, sans attendre l'expiration des jetons. |
+| La **désactivation** est le geste ordinaire ; la **suppression** est définitive | Un compte désactivé se réactive ; un compte supprimé non. Le journal d'audit garde le nom de l'auteur (`actor_name`) même après suppression. |
+| Un Chef NOC ne peut **ni changer son propre rôle, ni se désactiver, ni se supprimer** | Le dernier Chef NOC laisserait sinon la plateforme sans personne pour gérer les comptes. |
+| Changer un rôle, désactiver ou supprimer un compte, ou réinitialiser son mot de passe **coupe ses sessions** | Les droits changent immédiatement, sans attendre l'expiration des jetons. |
 | Changer son mot de passe **ferme toutes ses sessions**, y compris l'actuelle | Geste attendu en cas de soupçon de compromission. |
 | Le rôle est **relu en base à chaque requête** | Un compte rétrogradé ne garde pas ses anciens droits jusqu'à la fin de sa session. |
 

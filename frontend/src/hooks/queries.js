@@ -900,6 +900,7 @@ export function useUserActions() {
       onSuccess: invalidate,
     }),
     deactivate: useMutation({ mutationFn: api.users.deactivate, onSuccess: invalidate }),
+    remove: useMutation({ mutationFn: api.users.remove, onSuccess: invalidate }),
     resetPin: useMutation({
       mutationFn: ({ userId, pin }) => api.users.resetPin(userId, pin),
       onSuccess: invalidate,

@@ -348,6 +348,8 @@ class AuditLog(Base):
 
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("noc_user.id", ondelete="SET NULL"))
+    # Nom de l'auteur figé à l'écriture : survit à la suppression du compte.
+    actor_name = Column(Text)
     action = Column(Text, nullable=False)
     target = Column(Text)
     detail = Column(JSONB)

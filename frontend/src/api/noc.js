@@ -109,6 +109,7 @@ export const users = {
   create: (payload) => post("/users", payload),
   update: (userId, payload) => patch(`/users/${userId}`, payload),
   deactivate: (userId) => post(`/users/${userId}/deactivate`),
+  remove: (userId) => remove(`/users/${userId}`),
   resetPin: (userId, new_pin) => post(`/users/${userId}/reset-pin`, { new_pin }),
   resetPassword: (userId, new_password) =>
     post(`/users/${userId}/reset-password`, { new_password }),
