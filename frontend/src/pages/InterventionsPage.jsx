@@ -1,17 +1,16 @@
 import { Link, useSearchParams } from "react-router-dom";
 
-import KpiRow from "../components/domain/KpiRow";
-import { DashboardSummary } from "../components/domain/FleetInsights";
+import DownNodesPanel from "../components/domain/DownNodesPanel";
+import MaintenancePanel from "../components/domain/MaintenancePanel";
+import StatusBulletin from "../components/domain/StatusBulletin";
 import Panel from "../components/ui/Panel";
-import Stat from "../components/ui/Stat";
 import DataTable from "../components/ui/Table";
-import { Badge } from "../components/ui/Badge";
+import { Badge, NodeStateBadge } from "../components/ui/Badge";
 import { SearchField, Segmented, Toolbar } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { pluralS, dateTime, num } from "../lib/format";
 import { useInterventions } from "../hooks/queries";
-import { scopeLabel, useScopeStore } from "../store/scope";
 import { useAuthStore } from "../store/auth";
 import { homeRoute } from "../lib/permissions";
 
@@ -21,7 +20,12 @@ import { homeRoute } from "../lib/permissions";
  * Une intervention est un ORDRE DE TRAVAIL rattaché au ticket qui l'a
  * motivée (incident, demande, changement). Son affectation (équipe, agent),
  * ses dates et sa clôture se tiennent dans iTop ; le NOC les montre à côté
- * de l'état de l'équipement concerné, sans tenir un second circuit.
+ * de l'état de l'équipement concerné (première colonne), sans tenir un
+ * second circuit.
+ *
+ * En accueil de l'agent terrain, une colonne de contexte s'ajoute : les
+ * équipements hors service du périmètre et les maintenances en cours ou à
+ * venir.
  */
 const STATUSES = [
   { value: "open", label: "Ouvertes" },
@@ -29,9 +33,19 @@ const STATUSES = [
   { value: "all", label: "Toutes" },
 ];
 
+// État le plus grave des équipements d'un ordre de travail : c'est lui qui
+// dit à l'agent s'il doit partir, et après sa réparation si c'est revenu.
+const STATE_RANK = { down: 5, degraded: 4, unknown: 3, silent: 3, maintenance: 2, up: 1 };
+function worstState(nodes = []) {
+  let worst = null;
+  for (const node of nodes) {
+    if ((STATE_RANK[node.state] ?? 0) > (STATE_RANK[worst] ?? 0)) worst = node.state;
+  }
+  return worst;
+}
+
 export default function InterventionsPage() {
   const [params, setParams] = useSearchParams();
-  const scope = useScopeStore();
   // Accueil de l'agent terrain : la page porte alors la tête commune des
   // tableaux de bord. Pour les autres profils, c'est un écran secondaire.
   const role = useAuthStore((s) => s.user?.role);
@@ -71,6 +85,19 @@ export default function InterventionsPage() {
           <Badge color="var(--accent-ink)">Ouvert</Badge>
         ),
     },
+    {
+      key: "state",
+      header: "Équipement",
+      width: 130,
+      render: (o) => {
+        const state = worstState(o.nodes);
+        return state ? (
+          <NodeStateBadge state={state} />
+        ) : (
+          <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>non suivi</span>
+        );
+      },
+    },
     { key: "title", header: "Ordre de travail", wrap: true, render: (o) => <span className="font-medium">{o.title}</span> },
     {
       key: "ticket",
@@ -93,7 +120,7 @@ export default function InterventionsPage() {
     },
     {
       key: "where",
-      header: "Équipement · localité",
+      header: "Équipement et localité",
       wrap: true,
       render: (o) =>
         o.nodes_total ? (
@@ -108,7 +135,7 @@ export default function InterventionsPage() {
             ))}
             {o.nodes_total > 2 && ` + ${num(o.nodes_total - 2)}`}
             <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-              {[o.nodes[0]?.site, o.nodes[0]?.province, o.nodes[0]?.region].filter(Boolean).join(" · ")}
+              {[o.nodes[0]?.site, o.nodes[0]?.province, o.nodes[0]?.region].filter(Boolean).join(", ")}
             </span>
           </span>
         ) : (
@@ -119,83 +146,101 @@ export default function InterventionsPage() {
     },
     {
       key: "who",
-      header: "Équipe · agent",
+      header: "Équipe et agent",
       width: 170,
       render: (o) =>
         o.agent || o.team ? (
-          [o.team, o.agent].filter(Boolean).join(" · ")
+          [o.team, o.agent].filter(Boolean).join(", ")
         ) : (
           <span style={{ color: "var(--sev-high)" }}>non affecté</span>
         ),
     },
     {
       key: "dates",
-      header: "Début → fin",
-      width: 220,
+      header: "Début et fin",
+      width: 200,
       render: (o) => (
         <span className="num text-[12px]">
-          {dateTime(o.start)} → {o.end ? dateTime(o.end) : "fin non planifiée"}
+          {dateTime(o.start)}
+          <span className="block" style={{ color: "var(--ink-3)" }}>
+            {o.end ? `jusqu'au ${dateTime(o.end)}` : "fin non planifiée"}
+          </span>
         </span>
       ),
     },
   ];
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <PageHeader
         title={isHome ? "Tableau de bord terrain" : "Interventions"}
-        subtitle={`Ordres de travail iTop — ${scopeLabel(scope)}`}
+        subtitle="Ordres de travail iTop, en lecture seule"
         actions={
           <Segmented ariaLabel="Statut" options={STATUSES} value={status} onChange={(v) => setParam("statut", v, "open")} />
         }
       />
 
-      {/* Accueil de l'agent terrain : même tête que les autres tableaux de
-          bord (AM-02) — bandeau de situation, 6 indicateurs clés — puis ses
-          ordres de travail. */}
-      {isHome && <DashboardSummary />}
-      {isHome && <KpiRow />}
+      {/* Accueil de l'agent terrain : le même bulletin compact que les écrans
+          d'exploitation (AM-02), puis ses ordres de travail, qui sont
+          l'essentiel de l'écran. */}
+      {isHome && <StatusBulletin compact />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <Stat query={query} label="Interventions ouvertes" value={num(data?.counts?.open)} compact footer="instantané · iTop" />
-        <Stat query={query}
-          label="Interventions non affectées"
-          value={num(data?.counts?.unassigned)}
-          color={data?.counts?.unassigned ? "var(--sev-high)" : undefined}
-          compact
-          footer="instantané · iTop"
-        />
-        <Stat query={query} label="Clôturées (30 j)" value={num(data?.counts?.closed)} compact footer="30 j · iTop" />
-      </div>
-
-      <Panel scope={{ period: "live" }} title="Ordres de travail" flush>
-        <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
-          <Toolbar
-            right={
-              <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
-                <span className="num" style={{ color: "var(--ink-2)" }}>{num(rows.length)}</span> intervention{pluralS(rows.length)}
-              </span>
-            }
-          >
-            <SearchField
-              value={search}
-              onChange={(value) => setParam("q", value)}
-              placeholder="Ordre, ticket, équipement, agent…"
-              width={240}
-              suggest="intervention"
-            />
-          </Toolbar>
-        </div>
-        <QueryBoundary
-          query={query}
-          skeleton={<SkeletonRows rows={6} columns={6} />}
-          empty={() => rows.length === 0}
-          emptyMessage="Aucune intervention dans ce périmètre"
-          emptyHint="Les ordres de travail se créent et se suivent dans iTop."
+      <div className={isHome ? "grid grid-cols-12 gap-3 items-start" : undefined}>
+        <Panel
+          scope={{ period: "live" }}
+          title="Ordres de travail"
+          className={isHome ? "col-span-12 xl:col-span-8 min-w-0" : ""}
+          subtitle={
+            data?.counts && (
+              <>
+                {num(data.counts.open)} ouvert{pluralS(data.counts.open)},{" "}
+                <span style={{ color: data.counts.unassigned ? "var(--sev-high)" : undefined }}>
+                  {num(data.counts.unassigned)} non affecté{pluralS(data.counts.unassigned)}
+                </span>
+                , {num(data.counts.closed)} clôturé{pluralS(data.counts.closed)} sur 30 j
+              </>
+            )
+          }
+          flush
         >
-          {() => <DataTable columns={columns} rows={rows} rowKey={(o) => o.key} />}
-        </QueryBoundary>
-      </Panel>
+          <div className="px-(--card-pad-x) py-2 border-b" style={{ borderColor: "var(--border)" }}>
+            <Toolbar
+              right={
+                <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
+                  <span className="num" style={{ color: "var(--ink-2)" }}>{num(rows.length)}</span> intervention{pluralS(rows.length)}
+                </span>
+              }
+            >
+              <SearchField
+                value={search}
+                onChange={(value) => setParam("q", value)}
+                placeholder="Ordre, ticket, équipement, agent…"
+                width={240}
+                suggest="intervention"
+              />
+            </Toolbar>
+          </div>
+          <QueryBoundary
+            query={query}
+            skeleton={<SkeletonRows rows={6} columns={6} />}
+            empty={() => rows.length === 0}
+            emptyMessage="Aucune intervention dans ce périmètre"
+            emptyHint="Les ordres de travail se créent et se suivent dans iTop."
+          >
+            {() => <DataTable columns={columns} rows={rows} rowKey={(o) => o.key} />}
+          </QueryBoundary>
+        </Panel>
+
+        {/* Accueil terrain : ce qu'il faut savoir avant de partir. Les pannes
+            sans ordre de travail (l'agent est souvent le premier sur place)
+            et les coupures planifiées sur ses sites. */}
+        {isHome && (
+          <div className="col-span-12 xl:col-span-4 min-w-0 space-y-3">
+            <DownNodesPanel title="Hors service dans le périmètre" limit={8} />
+            <MaintenancePanel upcoming limit={5} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -224,8 +224,8 @@ export default function TerritoryMap({
                     (row
                       ? `État : <strong>${zoneMeta(row).label}</strong><br/>` +
                         (metricMeta.field ? `<strong>${num(row[metricMeta.field])}</strong> ${metricMeta.noun(row[metricMeta.field])}<br/>` : "") +
-                        `Parc en service ${availabilityPct(row.availability_pct, 1)} · ${num(row.nodes)} équipements<br/>` +
-                        `${num(row.down)} hors service · ${num(row.incidents)} incident${pluralS(row.incidents)} iTop`
+                        `Parc en service ${availabilityPct(row.availability_pct, 1)}, ${num(row.nodes)} équipement${pluralS(row.nodes)}<br/>` +
+                        `${num(row.down)} hors service, ${num(row.incidents)} incident${pluralS(row.incidents)} iTop`
                       : "Aucun équipement suivi"),
                   { sticky: true },
                 );
@@ -284,15 +284,15 @@ export default function TerritoryMap({
                       <br />
                       {level === "node" ? (
                         <>
-                          {nodeStateMeta(row.state).label} · {num(row.alerts)} alerte{pluralS(row.alerts)}
+                          {nodeStateMeta(row.state).label}, {num(row.alerts)} alerte{pluralS(row.alerts)}
                         </>
                       ) : (
                         <>
                           État : <strong>{zoneMeta(row).label}</strong>
                           <br />
-                          Parc en service {availabilityPct(row.availability_pct, 1)} · {num(row.nodes)} équip.
+                          Parc en service {availabilityPct(row.availability_pct, 1)}, {num(row.nodes)} équip.
                           <br />
-                          {num(row.alerts)} alerte{pluralS(row.alerts)} · {num(row.incidents)} incident{pluralS(row.incidents)}
+                          {num(row.alerts)} alerte{pluralS(row.alerts)}, {num(row.incidents)} incident{pluralS(row.incidents)}
                         </>
                       )}
                     </div>
@@ -304,7 +304,7 @@ export default function TerritoryMap({
         </MapContainer>
       </div>
       <div
-        className="shrink-0 flex items-center gap-3 flex-wrap px-2 py-1 border-t text-[12px]"
+        className="shrink-0 flex items-center gap-3 flex-wrap px-(--card-pad-x) py-1 border-t text-[12px]"
         style={{ borderColor: "var(--border)", color: "var(--ink-3)" }}
       >
         {controls && level !== "node" && (
@@ -342,7 +342,7 @@ export default function TerritoryMap({
               ? metricMeta.field
                 ? `cercle = ${metricMeta.noun(2)}`
                 : "clic sur une région pour descendre"
-              : `taille = ${metricMeta.field ? metricMeta.noun(2) : "alertes actives"} · nombre = éléments regroupés`}
+              : `taille = ${metricMeta.field ? metricMeta.noun(2) : "alertes actives"}, nombre = éléments regroupés`}
           </span>
         )}
         {unplaced > 0 && (

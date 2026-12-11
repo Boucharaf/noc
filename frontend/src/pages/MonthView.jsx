@@ -8,7 +8,6 @@ import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { SeverityBadge } from "../components/ui/Badge";
 import { periodBasis, pluralS, availabilityPct, date, dateTime, decimal, duration, monthLabel, num, pct } from "../lib/format";
 import { toolLabel } from "../lib/vocabulary";
-import { scopeLabel, useScopeStore } from "../store/scope";
 import { usePeriodStore } from "../store/ui";
 import { useHistoryMonth } from "../hooks/queries";
 
@@ -23,14 +22,13 @@ import { useHistoryMonth } from "../hooks/queries";
 export default function MonthView() {
   const month = usePeriodStore((s) => s.month);
   const year = usePeriodStore((s) => s.year);
-  const scope = useScopeStore();
   const query = useHistoryMonth({ year, month });
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <PageHeader
-        title={`Tableau de bord — ${monthLabel(month, year)}`}
-        subtitle={`${scopeLabel(scope)} · données de ce mois uniquement`}
+        title={`Tableau de bord de ${monthLabel(month, year)}`}
+        subtitle="Données de ce mois uniquement"
       />
       <QueryBoundary
         query={query}
@@ -53,7 +51,7 @@ function Month({ data, query }) {
   const points = days.filter((day) => day.availability_pct != null);
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Stat query={query} period="mois sélectionné"
           label="Disponibilité du mois"
           value={availability.average_pct == null ? "Non évaluable" : pct(availability.average_pct, 2)}
@@ -85,8 +83,7 @@ function Month({ data, query }) {
               {
                 label: "Disponibilité",
                 data: points.map((day) => day.availability_pct),
-                color: "var(--accent)",
-                fill: true,
+                color: "var(--series-1)",
               },
             ]}
           />
@@ -132,7 +129,7 @@ function Month({ data, query }) {
           alerts.earlier_open,
         )} antérieure${pluralS(alerts.earlier_open)} encore non corrigée${pluralS(alerts.earlier_open)}${
           alerts.opened + alerts.earlier_open > alerts.rows.length
-            ? ` · ${num(alerts.rows.length)} plus récentes affichées`
+            ? `, ${num(alerts.rows.length)} plus récentes affichées`
             : ""
         }`}
         flush

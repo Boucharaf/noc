@@ -27,7 +27,8 @@ export function EmptyState({ message = MISSING.noData, hint, lastSeen, icon: Ico
       }`}
       style={{ color: "var(--ink-3)", minHeight }}
     >
-      <Icon size={compact ? 16 : 20} strokeWidth={1.6} aria-hidden="true" />
+      {/* `icon={null}` : message seul, sans pictogramme. */}
+      {Icon && <Icon size={compact ? 16 : 20} strokeWidth={1.6} aria-hidden="true" />}
       <p className="text-[12.5px]">{message}</p>
       {hint && <p className="text-[12px] max-w-[42ch] leading-snug">{hint}</p>}
       {lastSeen && (

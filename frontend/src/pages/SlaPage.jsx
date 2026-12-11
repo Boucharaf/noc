@@ -27,7 +27,7 @@ import {
   useSlaTargets,
   useUpdateSlaTarget,
 } from "../hooks/queries";
-import { scopeLabel, useScopeStore } from "../store/scope";
+import { useScopeStore } from "../store/scope";
 import { usePermission } from "../hooks/useSession";
 import Term from "../components/ui/Term";
 
@@ -52,7 +52,7 @@ const GROUPS = ["region", "province", "site", "node"].map((value) => ({
 function delayHint(count, median, total) {
   if (count == null) return undefined;
   if (!count) return "aucun ticket daté dans iTop";
-  return `sur ${num(count)}/${num(total)} ticket${pluralS(total)} · médiane ${duration(median)}`;
+  return `sur ${num(count)}/${num(total)} ticket${pluralS(total)}, médiane ${duration(median)}`;
 }
 
 const dateShort = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { timeZone: "Africa/Ouagadougou" }) : MISSING.noData);
@@ -68,7 +68,7 @@ function TechnicalReliability({ days, period }) {
   const h = history.data?.available ? history.data : null;
   const o = overview.data;
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
       <Stat query={history}
         label="Disponibilité"
         value={h?.average_pct == null ? "Non évaluable" : pct(h.average_pct, 2)}
@@ -77,8 +77,8 @@ function TechnicalReliability({ days, period }) {
         hint={
           h
             ? `${num(h.subjects)} équipement${pluralS(h.subjects)} supervisé${pluralS(h.subjects)}${
-                h.basis?.unsupervised ? ` · ${num(h.basis.unsupervised)} non supervisé${pluralS(h.basis.unsupervised)} à part` : ""
-              }${classHint(h.classes) ? ` · ${classHint(h.classes)}` : ""}`
+                h.basis?.unsupervised ? `, ${num(h.basis.unsupervised)} non supervisé${pluralS(h.basis.unsupervised)} à part` : ""
+              }${classHint(h.classes) ? `, ${classHint(h.classes)}` : ""}`
             : "journal historique indisponible"
         }
         footer={periodBasis(h?.basis) ?? `${period} · journal historique`}
@@ -160,12 +160,12 @@ export default function SlaPage() {
     (targets.data ?? []).find((target) => target.severity === severity);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <PageHeader
         title="SLA des incidents"
         subtitle={`Tickets iTop ouverts sur ${hours < 24 ? "1 j (minimum de l'historique iTop)" : windowLabel(hours)}${
           sla.data ? ` (du ${dateShort(sla.data.start_at)} au ${dateShort(sla.data.end_at)})` : ""
-        } — ${scopeLabel(scope)}`}
+        }`}
         actions={
           <span className="flex items-center gap-2">
             {sla.isPlaceholderData && (
@@ -193,7 +193,7 @@ export default function SlaPage() {
         </Notice>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Stat query={sla}
           sources="sla"
           label="Respect des SLA"
@@ -202,7 +202,7 @@ export default function SlaPage() {
           target="≥ 95 %"
           hint={`sur ${num(totals?.evaluated)} incident${pluralS(totals?.evaluated)} évalué${pluralS(totals?.evaluated)}${
             totals?.sla_basis?.itop
-              ? ` · ${num(totals.sla_basis.itop)} mesuré${pluralS(totals.sla_basis.itop)} par iTop${
+              ? `, ${num(totals.sla_basis.itop)} mesuré${pluralS(totals.sla_basis.itop)} par iTop${
                   totals.sla_basis.noc ? `, ${num(totals.sla_basis.noc)} par le NOC` : ""
                 }`
               : ""
@@ -245,10 +245,10 @@ export default function SlaPage() {
       <SlaAtRisk limit={10} />
 
       {sla.data && (
-        <div className="grid grid-cols-12 gap-2 items-stretch">
+        <div className="grid grid-cols-12 gap-3 items-stretch">
           <Panel scope={{ period: "window" }}
             title="Évolution du respect des SLA"
-            subtitle="par semaine d'ouverture des tickets · ligne pointillée : objectif 95 %"
+            subtitle="par semaine d'ouverture des tickets, ligne pointillée : objectif 95 %"
             className="col-span-12 lg:col-span-7"
           >
             {(sla.data.weekly ?? []).length < 2 ? (
@@ -268,8 +268,7 @@ export default function SlaPage() {
                     label: "Respect des SLA",
                     data: sla.data.weekly.map((w) => w.compliance_pct),
                     pointCounts: sla.data.weekly.map((w) => w.evaluated),
-                    color: "var(--accent)",
-                    fill: true,
+                    color: "var(--series-1)",
                   },
                 ]}
               />
@@ -290,13 +289,15 @@ export default function SlaPage() {
                   label: "Tickets",
                   data: (sla.data.ttr_distribution ?? []).map((b) => b.count),
                   colors: (sla.data.ttr_distribution ?? []).map((b) =>
-                    b.key === "le50" || b.key === "le100" ? "var(--state-up)" : "var(--sev-critical)",
+                    // Mise en avant : dans le délai en gris, hors délai en rouge.
+                    // Vert et rouge se confondent en deutéranopie (mode sombre).
+                    b.key === "le50" || b.key === "le100" ? "var(--ink-3)" : "var(--sev-critical)",
                   ),
                 },
               ]}
             />
             <p className="text-[12px] mt-1" style={{ color: "var(--ink-3)" }}>
-              En vert : résolus dans le délai ; en rouge : hors délai, ou encore ouverts alors que le délai est dépassé.
+              En gris : résolus dans le délai ; en rouge : hors délai, ou encore ouverts alors que le délai est dépassé.
             </p>
           </Panel>
         </div>
@@ -526,7 +527,7 @@ function TargetForm({ target, onClose }) {
     <Modal
       open
       onClose={close}
-      title={`Objectifs — ${severityMeta(target.severity).label}`}
+      title={`Objectifs de la gravité ${severityMeta(target.severity).label.toLowerCase()}`}
       subtitle="Ces valeurs servent au calcul du respect des SLA des incidents iTop."
       width={400}
       footer={

@@ -87,7 +87,6 @@ class NSPClient(SourceClient):
 
         async def probe():
             await self._login()
-            return None
 
         return await self._health(probe)
 

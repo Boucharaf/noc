@@ -27,12 +27,11 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, datetime, timedelta, timezone
-
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from datetime import UTC, date, datetime, timedelta
 
 from integrations import formulas
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.core.config import (
     AVAILABILITY_THRESHOLDS,
@@ -165,8 +164,8 @@ def _delay_minutes(start: str | None, end: str | None) -> float | None:
         b = datetime.fromisoformat(str(end).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    a = a if a.tzinfo else a.replace(tzinfo=timezone.utc)
-    b = b if b.tzinfo else b.replace(tzinfo=timezone.utc)
+    a = a if a.tzinfo else a.replace(tzinfo=UTC)
+    b = b if b.tzinfo else b.replace(tzinfo=UTC)
     minutes = (b - a).total_seconds() / 60
     return round(minutes, 1) if minutes >= 0 else None
 
@@ -216,7 +215,7 @@ async def live_summary(
     from app.services import availability_service
     from app.services.alerts_service import _age_minutes, is_obsolete
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     technical = [a for a in alerts if a.get("kind", "technical") == "technical"]
     obsolete = [a for a in technical if is_obsolete(a, _age_minutes(a.get("since"), now))]
     obsolete_ids = {id(a) for a in obsolete}
@@ -407,7 +406,7 @@ async def alert_ages(records: list[dict] | None = None) -> list[dict]:
         alert for alert in (await live_service.get_alerts() if records is None else records)
         if alert.get("kind", "technical") == "technical"
     ]
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     counts = {key: {"count": 0, "critical": 0} for key, _l, _m in _ALERT_AGE_BUCKETS}
     for alert in alerts:
         try:
@@ -444,7 +443,7 @@ async def hour_distribution(
     # INC-25 : seulement les alertes APPARUES dans la période choisie. Une
     # alerte de plus de 600 jours n'a rien à dire sur l'astreinte d'aujourd'hui.
     since_limit = (
-        datetime.now(timezone.utc) - timedelta(hours=hours) if hours else None
+        datetime.now(UTC) - timedelta(hours=hours) if hours else None
     )
 
     for alert in alerts:
@@ -456,7 +455,7 @@ async def hour_distribution(
         except (TypeError, ValueError):
             continue
         if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
+            at = at.replace(tzinfo=UTC)
         if since_limit is not None and at < since_limit:
             continue
         hour = at.hour
@@ -513,10 +512,10 @@ def rollup_prefix(level: str) -> str:
 
 
 def _bounds(start: date, end: date | None) -> tuple[datetime, datetime]:
-    lo = datetime.combine(start, datetime.min.time(), timezone.utc)
+    lo = datetime.combine(start, datetime.min.time(), UTC)
     hi = (
-        datetime.combine(end, datetime.min.time(), timezone.utc)
-        if end else datetime.now(timezone.utc)
+        datetime.combine(end, datetime.min.time(), UTC)
+        if end else datetime.now(UTC)
     )
     return lo, hi
 

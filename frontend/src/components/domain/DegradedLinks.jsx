@@ -22,7 +22,7 @@ import { useDegradedLinks } from "../../hooks/queries";
  */
 function Row({ to, name, detail, value, color, meter }) {
   return (
-    <li className="px-2.5 py-1.5">
+    <li className="px-(--card-pad-x) py-1.5">
       <div className="flex items-baseline gap-2">
         <Link to={to} className="text-[12px] font-medium truncate flex-1" style={{ color: "var(--ink)", textDecoration: "none" }}>
           {name}
@@ -41,20 +41,20 @@ function Row({ to, name, detail, value, color, meter }) {
   );
 }
 
-const linkClassSuffix = (row) => (row.link_class && row.link_class !== "default" ? ` · ${LINK_CLASS_LABEL[row.link_class]}` : "");
+const linkClassSuffix = (row) => (row.link_class && row.link_class !== "default" ? `, ${LINK_CLASS_LABEL[row.link_class]}` : "");
 
 export default function DegradedLinks({ limit = 10 }) {
   const query = useDegradedLinks(limit);
   const data = query.data;
   return (
-    <div className="grid grid-cols-12 gap-2.5">
+    <div className="grid grid-cols-12 gap-3">
       <div className="col-span-12 lg:col-span-6 min-w-0">
         <Panel
           title="Liens surveillés hors service"
           subtitle={
             data
               ? data.watched_links
-                ? `${num(data.links_down)} sur ${num(data.watched_links)} lien${pluralS(data.watched_links)} surveillé${pluralS(data.watched_links)}${data.links_unknown ? ` · ${num(data.links_unknown)} d'état inconnu` : ""}${data.unmeasured_nodes ? ` · ${num(data.unmeasured_nodes)} équip. non mesuré${pluralS(data.unmeasured_nodes)}, exclus` : ""}`
+                ? `${num(data.links_down)} sur ${num(data.watched_links)} lien${pluralS(data.watched_links)} surveillé${pluralS(data.watched_links)}${data.links_unknown ? `, ${num(data.links_unknown)} d'état inconnu` : ""}${data.unmeasured_nodes ? `, ${num(data.unmeasured_nodes)} équip. non mesuré${pluralS(data.unmeasured_nodes)}, exclus` : ""}`
                 : "aucun lien surveillé sur le périmètre"
               : undefined
           }
@@ -95,7 +95,7 @@ export default function DegradedLinks({ limit = 10 }) {
           title="Liens les plus chargés"
           subtitle={
             data
-              ? `débit ÷ capacité installée, par équipement · ${num(data.loaded_nodes)} équip. mesuré${pluralS(data.loaded_nodes)} · seuil ${thresholdText("bandwidth_util_pct")}`
+              ? `débit ÷ capacité installée, par équipement, ${num(data.loaded_nodes)} équip. mesuré${pluralS(data.loaded_nodes)}, seuil ${thresholdText("bandwidth_util_pct")}`
               : undefined
           }
           scope={{ period: "live" }}
@@ -118,7 +118,7 @@ export default function DegradedLinks({ limit = 10 }) {
                       key={row.node_id}
                       to={`/equipements/${encodeURIComponent(row.node_id)}`}
                       name={row.node_name}
-                      detail={`${row.site ?? "site non renseigné"} · ${bandwidth(row.used_bps / 1e6)} sur ${bandwidth(row.capacity_bps / 1e6)}${linkClassSuffix(row)}`}
+                      detail={`${row.site ?? "site non renseigné"}, ${bandwidth(row.used_bps / 1e6)} sur ${bandwidth(row.capacity_bps / 1e6)}${linkClassSuffix(row)}`}
                       value={pct(row.utilisation_pct, 1)}
                       color={color}
                       meter={{ value: Math.min(100, row.utilisation_pct) }}

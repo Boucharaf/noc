@@ -43,7 +43,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from . import config
 from .merge import _normalise_name, _valid_ip
@@ -457,7 +457,7 @@ async def attach(source: str, asset_id: str, now: datetime) -> str:
 
 
 async def _main(args) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if args.command == "attach":
         try:
             print(await attach(args.source, args.asset, now))
@@ -480,14 +480,13 @@ async def _main(args) -> None:
             "WHERE merged_into IS NULL AND last_seen_at < %(since)s ORDER BY last_seen_at DESC"
         ),
     }
-    async with await _connect() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(queries[args.command], {
-                "id": getattr(args, "asset", None),
-                "since": now - timedelta(days=getattr(args, "days", 0)),
-            })
-            for row in await cur.fetchall():
-                print(" | ".join("" if v is None else str(v) for v in row.values()))
+    async with await _connect() as conn, conn.cursor() as cur:
+        await cur.execute(queries[args.command], {
+            "id": getattr(args, "asset", None),
+            "since": now - timedelta(days=getattr(args, "days", 0)),
+        })
+        for row in await cur.fetchall():
+            print(" | ".join("" if v is None else str(v) for v in row.values()))
 
 
 def main() -> None:

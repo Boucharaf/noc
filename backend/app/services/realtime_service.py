@@ -83,7 +83,7 @@ class ConnectionHub:
         )
         dead = [
             client
-            for client, result in zip(clients, results)
+            for client, result in zip(clients, results, strict=True)
             if isinstance(result, BaseException)
         ]
         if dead:

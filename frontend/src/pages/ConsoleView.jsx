@@ -1,25 +1,23 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 
 import AlertDrawer from "../components/domain/AlertDrawer";
+import DownNodesPanel from "../components/domain/DownNodesPanel";
+import MaintenancePanel from "../components/domain/MaintenancePanel";
+import OpenInterventions from "../components/domain/OpenInterventions";
+import ToolCollection from "../components/domain/ToolCollection";
 import IncidentTable from "../components/domain/IncidentTable";
 import NetworkVitals from "../components/domain/NetworkVitals";
 import SlaAtRisk from "../components/domain/SlaAtRisk";
-import { DashboardSummary } from "../components/domain/FleetInsights";
+import StatusBulletin from "../components/domain/StatusBulletin";
 import Panel from "../components/ui/Panel";
-import KpiRow from "../components/domain/KpiRow";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { PageHeader } from "../components/layout/TopBar";
 import { Segmented } from "../components/ui/Controls";
-import { StateDot } from "../components/ui/Badge";
 import { pluralS, ageFrom, num } from "../lib/format";
-import { severityMeta } from "../lib/vocabulary";
-import { useWindowStore, windowLabel } from "../store/ui";
 import {
   useAlertSummary,
   useNetworkKpi,
   useNodeStates,
-  useNodesDown,
   useOpenAlerts,
 } from "../hooks/queries";
 
@@ -33,6 +31,11 @@ import {
  * maintenant ». D'où la file d'attente en pleine largeur à gauche et le
  * contexte réduit à droite — l'inverse (des vignettes partout et la file
  * reléguée en bas) est le défaut principal de l'ancienne interface.
+ *
+ * Le contexte, à droite, répond à « pourquoi » et « qui s'en occupe » :
+ * SLA en danger, collecte des outils (une file vide n'est rassurante que si
+ * les outils parlent), équipements hors service, interventions en cours sur
+ * le terrain, maintenances, vitaux du réseau.
  *
  * La file vient de /api/alerts/open et non de /api/incidents : cette
  * route renvoie déjà les incidents ouverts ET acquittés, hors fenêtres
@@ -48,10 +51,8 @@ export default function ConsoleView() {
   const alertsQuery = useOpenAlerts({ limit: 150, acknowledged: undefined, kind: "technical" });
   const summary = useAlertSummary();
   const nodeStates = useNodeStates();
-  const nodesDown = useNodesDown();
   // Les vitaux du réseau suivent la période de la barre (INC-34).
   const network = useNetworkKpi();
-  const hours = useWindowStore((s) => s.hours);
 
   // On mémoïse à partir de `alertsQuery.data` et non d'un `?? []`
   // intermédiaire : ce dernier crée un nouveau tableau à chaque rendu,
@@ -72,29 +73,19 @@ export default function ConsoleView() {
 
   const rows = buckets[queue] ?? [];
 
-  const bySeverity = useMemo(() => {
-    const counts = { critical: 0, high: 0, medium: 0, low: 0 };
-    for (const alert of alerts ?? []) {
-      if (counts[alert.severity] !== undefined) counts[alert.severity] += 1;
-    }
-    return counts;
-  }, [alerts]);
-
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <PageHeader
         title="Console d'exploitation"
-        subtitle="Alertes en cours, file de traitement et état du réseau en direct"
+        subtitle="Ce qui est à traiter maintenant, et l'état du réseau en direct"
       />
 
-      <DashboardSummary />
+      {/* Bulletin compact : l'état du réseau en une ligne et les six
+          indicateurs clés (AM-02). Ici, l'élément mis en avant est la file
+          de traitement juste dessous : le bulletin reste discret. */}
+      <StatusBulletin compact />
 
-      {/* Z2 — les 6 indicateurs clés, communs aux quatre tableaux de bord
-          (AM-02). La tension propre à la file (non acquittées, plus ancienne)
-          est dans l'en-tête de la file de traitement. */}
-      <KpiRow />
-
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 xl:grid-cols-4 gap-3 items-stretch">
         {/* --- File de traitement --- */}
         <div className="xl:col-span-3 min-w-0 flex">
           <Panel scope={{ period: "live" }}
@@ -108,7 +99,7 @@ export default function ConsoleView() {
                 : null,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
             flush
             className="w-full h-full"
             actions={
@@ -159,94 +150,35 @@ export default function ConsoleView() {
         </div>
 
         {/* --- Contexte --- */}
-        <div className="space-y-3.5 min-w-0">
+        <div className="space-y-3 min-w-0">
           {/* En tête : les tickets à traiter avant qu'ils ne passent hors délai. */}
           <SlaAtRisk limit={5} />
 
-          <Panel scope={{ period: "live" }}
-            title="Équipements hors service"
-            to="/equipements?state=down"
-            flush
-          >
-            <QueryBoundary
-              query={nodesDown}
-              compact
-              emptyMessage="Aucun équipement injoignable"
-              emptyHint="Un équipement est déclaré hors service sur incident bloquant ouvert ou disponibilité nulle."
-            >
-              {(items) => (
-                <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
-                  {items.slice(0, 10).map((node) => (
-                    <li key={node.node_id}>
-                      <Link
-                        to={`/equipements/${node.node_id}`}
-                        className="flex items-center gap-2 px-2.5 py-1.5 hover:bg-[var(--surface-2)]"
-                        style={{ textDecoration: "none", color: "inherit" }}
-                      >
-                        <StateDot state="down" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[12px] font-medium truncate">
-                            {node.node_name}
-                          </span>
-                          <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-                            {node.locality}
-                          </span>
-                        </span>
-                        <span className="num text-[12px]" style={{ color: "var(--sev-critical)" }}>
-                          {node.since ? ageFrom(node.since) : "Depuis : inconnu"}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </QueryBoundary>
-          </Panel>
+          {/* Un outil muet vide la file sans bruit : la collecte vient
+              juste sous les SLA, avant tout le reste. */}
+          <ToolCollection />
 
-          <Panel title={`Réseau · ${windowLabel(hours)}`} to="/performance" toLabel="Analyser" scope={{ period: "window" }}>
-            <div className="grid grid-cols-2 gap-2">
+          <DownNodesPanel limit={8} />
+
+          {/* « Actions en cours » du document métier : un agent est-il déjà
+              sur place ? Puis les maintenances, qui expliquent un silence. */}
+          <OpenInterventions limit={5} />
+
+          <MaintenancePanel limit={4} />
+
+          <Panel title="Vitaux du réseau" to="/performance" toLabel="Analyser" scope={{ period: "window" }}>
+            <div className="grid grid-cols-2 gap-3">
               <NetworkVitals
                 query={network}
                 hideDown
+                // « Parc en service » répétait l'indicateur Disponibilité
+                // de la bande du haut.
+                hideFleet
                 data={network.data}
                 expectedNodes={nodeStates.data?.total}
                 compact
               />
             </div>
-          </Panel>
-
-          <Panel scope={{ period: "live" }} title="Répartition des alertes" flush>
-            <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
-              {["critical", "high", "medium", "low"].map((severity) => {
-                const meta = severityMeta(severity);
-                const count = bySeverity[severity];
-                // `buckets.all` et non `alerts` : ce dernier vaut
-                // `undefined` tant que la requête n'a pas répondu, et un
-                // `.length` dessus fait planter tout l'écran au premier
-                // rendu. `buckets` est memoïsé et toujours un tableau.
-                const total = buckets.all.length;
-                const share = total ? (count / total) * 100 : 0;
-                return (
-                  <li key={severity} className="flex items-center gap-2 px-2.5 py-1.5">
-                    <span className="dot" style={{ background: meta.color }} />
-                    <span className="text-[12px] flex-1">{meta.label}</span>
-                    <div style={{ width: 60 }}>
-                      <div
-                        className="rounded-full overflow-hidden"
-                        style={{ height: 4, background: "var(--surface-3)" }}
-                      >
-                        <div
-                          style={{ width: `${share}%`, height: "100%", background: meta.color }}
-                        />
-                      </div>
-                    </div>
-                    <span className="num text-[12px]" style={{ width: 26, textAlign: "right" }}>
-                      {count}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
           </Panel>
         </div>
       </div>

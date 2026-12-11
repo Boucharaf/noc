@@ -150,7 +150,7 @@ export default function TopBar({ realtimeStatus, toolsHealthy, toolsTotal, onMen
           <Monitor size={14} />
           <span className="hidden lg:inline">Mode mur d'écran</span>
           <span className="hidden 2xl:inline text-[12px] font-normal" style={{ color: "var(--ink-3)" }}>
-            résumé des incidents · plein écran
+            résumé des incidents, plein écran
           </span>
         </Link>}
       </div>

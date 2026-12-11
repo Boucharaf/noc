@@ -26,14 +26,13 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict
-
-from sqlalchemy.orm import Session
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from integrations import formulas
-from app.services import live_service, node_service
 from integrations.normalize import locality_key
+from sqlalchemy.orm import Session
+
+from app.services import live_service, node_service
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +79,7 @@ def invalidate_ticket_links() -> None:
     _snapshot_cache = None
 
 
-def locate_ticket(index: "NodeIndex", key: str, cis: list[dict] | None,
+def locate_ticket(index: NodeIndex, key: str, cis: list[dict] | None,
                   links: dict[str, dict] | None = None,
                   node_ref: str | None = None, node_name: str | None = None
                   ) -> tuple[dict | None, str | None]:
@@ -418,7 +417,7 @@ def kpis(nodes: list[dict], alerts: list[dict], incidents: list[dict]) -> dict:
         "supervised": measured,
         "unsupervised": formulas.unsupervised_count(states),
         "zone_state": formulas.zone_state(states["down"], critical, measured),
-        "computed_at": datetime.now(timezone.utc).isoformat(),
+        "computed_at": datetime.now(UTC).isoformat(),
         "availability_pct": formulas.in_service_pct(states),
         "alerts": len(alerts),
         "alerts_critical": critical,
@@ -650,9 +649,9 @@ def _counted(values) -> list[dict]:
     return [{"name": name, "nodes": counts[name]} for name in sorted(counts, key=str.lower)]
 
 
-# Fiche site (AM-14, KPI-25) : ce que l'agence attend d'une fiche, et pourquoi
-# chaque rubrique est vide tant qu'aucune source ne la publie. Une valeur
-# manquante n'est JAMAIS remplacée par une estimation.
+# Fiche site (AM-14, AM-15, KPI-25) : ce que l'agence attend d'une fiche, et
+# pourquoi chaque rubrique est vide tant qu'aucune source ne la publie. Une
+# valeur manquante n'est JAMAIS remplacée par une estimation.
 SITE_FACILITIES = (
     ("power", "Énergie secteur / batterie",
      "aucune source branchée (capteurs ou SNMP des équipements d'énergie)"),
@@ -660,16 +659,40 @@ SITE_FACILITIES = (
      "aucune source branchée (sonde du shelter)"),
     ("ptp", "Liaison PTP",
      "non publiée par les outils (lien radio non déclaré dans l'inventaire)"),
-    ("contacts", "Contacts d'intervention",
-     "non collectés depuis iTop (contacts du lieu)"),
 )
+CONTACTS_LABEL = "Contacts d'intervention"
+# Plafond affiché : au-delà, la fiche renvoie à iTop plutôt qu'à une liste.
+SITE_CONTACTS_MAX = 10
 
 
-def site_facilities() -> list[dict]:
-    return [
+def site_contacts(contacts: list[dict], node_ids: set[str]) -> dict:
+    """Rubrique « Contacts d'intervention » : les personnes qu'iTop rattache
+    au lieu des équipements du site (collector/operations.py)."""
+    found = [c for c in contacts if node_ids.intersection(c.get("node_keys") or ())]
+    if not found:
+        missing = (
+            "aucune personne rattachée à ce lieu dans iTop"
+            if contacts
+            else "non publiés par iTop (aucune personne rattachée à un lieu, ou iTop non lu)"
+        )
+        return {"key": "contacts", "label": CONTACTS_LABEL, "value": None,
+                "available": False, "missing": missing}
+    fields = ("name", "function", "organisation", "email", "phone", "mobile", "location")
+    return {
+        "key": "contacts", "label": CONTACTS_LABEL, "available": True, "missing": None,
+        "value": [{k: c.get(k) for k in fields} for c in found[:SITE_CONTACTS_MAX]],
+        "total": len(found),
+    }
+
+
+def site_facilities(contacts: dict | None = None) -> list[dict]:
+    rows = [
         {"key": key, "label": label, "value": None, "available": False, "missing": why}
         for key, label, why in SITE_FACILITIES
     ]
+    if contacts is not None:
+        rows.append(contacts)
+    return rows
 
 
 async def site_detail(db: Session, site: str) -> dict | None:
@@ -693,5 +716,7 @@ async def site_detail(db: Session, site: str) -> dict | None:
         "nodes": (await breakdown(db, site=site))["rows"],
         "alerts": sorted(site_alerts, key=lambda a: a.get("since") or "", reverse=True)[:50],
         "incidents": sorted(site_incidents, key=lambda i: i.get("since") or "", reverse=True)[:50],
-        "facilities": site_facilities(),
+        "facilities": site_facilities(
+            site_contacts(await live_service.get_site_contacts(), ids)
+        ),
     }

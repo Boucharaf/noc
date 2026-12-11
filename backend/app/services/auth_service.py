@@ -295,7 +295,9 @@ def set_pin(db: Session, user_id: int, new_pin: str) -> User:
     if user is None:
         raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
     if pin_in_use(db, new_pin, exclude_user_id=user_id):
-        raise HTTPException(status_code=409, detail="Ce code PIN est déjà attribué à un autre compte.")
+        raise HTTPException(
+            status_code=409, detail="Ce code PIN est déjà attribué à un autre compte."
+        )
     user.pin_hash = hash_pin(new_pin)
     db.commit()
     db.refresh(user)

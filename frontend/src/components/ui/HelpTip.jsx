@@ -38,7 +38,7 @@ function placement(button) {
     ? { left, bottom: window.innerHeight - rect.top + 6 }
     : { left, top: rect.bottom + 6 };
 }
-export default function HelpTip({ entry, text, label, period, updatedAt, size = 13 }) {
+export default function HelpTip({ entry, text, label, period, updatedAt, basis, size = 13 }) {
   const id = useId();
   const button = useRef(null);
   const [position, setPosition] = useState(null);
@@ -52,12 +52,15 @@ export default function HelpTip({ entry, text, label, period, updatedAt, size = 
     return () => window.removeEventListener("scroll", onScroll, true);
   }, [position]);
   const hours = useWindowStore((s) => s.hours);
-  const fiche = entry ?? (text ? { definition: text } : null);
+  // `basis` : provenance du chiffre (instantané, outil source). Elle suffit
+  // à justifier une aide même sans fiche de glossaire.
+  const fiche = entry ?? (text ? { definition: text } : basis ? {} : null);
   if (!fiche) return null;
   const rows = [
     ["Définition", fiche.definition],
     ["Calcul", fiche.formula],
     ["Source", fiche.source],
+    ...(basis ? [["Base", basis]] : []),
     ["Période", period ?? periodText(fiche.period, windowLabel(hours))],
     ["Mise à jour", updatedAt ? dateTime(updatedAt) : undefined],
   ];

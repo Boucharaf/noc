@@ -5,7 +5,7 @@ changements d'état CONFIRMÉS (HARD) de chaque hôte. Seul DOWN est une panne
 de l'hôte ; UNREACHABLE (panne en amont) n'en est pas une.
 """
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from collector import downtime
@@ -19,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 from app.models import HistAlert, HistDowntime, HistSourceSync, HistState
 from app.services import availability_service as av
 
-T0 = datetime(2026, 11, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 1, tzinfo=UTC)
 H = timedelta(hours=1)
 
 

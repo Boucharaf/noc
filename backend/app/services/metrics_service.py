@@ -18,10 +18,10 @@ ce serait rendre au parc de production la charge qu'on vient de lui retirer.
 from __future__ import annotations
 
 import asyncio
-import statistics
 import hashlib
 import logging
-from datetime import datetime, timezone
+import statistics
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -403,7 +403,7 @@ async def node_all_series(
     )
 
     series: dict[str, dict] = {}
-    for metric, result in zip(METRIC_TYPES, results):
+    for metric, result in zip(METRIC_TYPES, results, strict=True):
         if isinstance(result, BaseException):
             logger.warning("Série %s de %s en échec : %s", metric, node_id, result)
             series[metric] = {"points": [], "source": None, "errors": [str(result)]}
@@ -464,7 +464,7 @@ async def _fetch_metric(node: dict, metric_type: str, start: datetime, end: date
         by_minute: dict[str, float] = {}
         for flow in flows:
             for point in flow.get("points") or []:
-                at = datetime.fromisoformat(point["at"]).astimezone(timezone.utc)
+                at = datetime.fromisoformat(point["at"]).astimezone(UTC)
                 minute = at.replace(second=0, microsecond=0).isoformat()
                 by_minute[minute] = max(by_minute.get(minute, 0.0), float(point["value"]))
         return {
@@ -549,7 +549,7 @@ async def network_series(
     contributing = 0
     node_ranking = []
     source_errors = []
-    for node, result in zip(ranked, results):
+    for node, result in zip(ranked, results, strict=True):
         if isinstance(result, BaseException):
             source_errors.append(
                 {"node_id": node["id"], "error": str(result)}
@@ -582,7 +582,7 @@ async def network_series(
             }
         )
         for point in result["points"]:
-            at = datetime.fromisoformat(point["at"]).astimezone(timezone.utc)
+            at = datetime.fromisoformat(point["at"]).astimezone(UTC)
             minute = at.replace(second=0, microsecond=0).isoformat()
             buckets.setdefault(minute, {}).setdefault(node["id"], []).append(
                 float(point["value"])

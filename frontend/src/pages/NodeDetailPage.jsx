@@ -106,14 +106,14 @@ export default function NodeDetailPage() {
   const stateMeta = node ? nodeStateMeta(node.state) : null;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title={node?.name ?? "Équipement"}
         subtitle={
           node
             ? [node.locality, node.region, node.organisation]
                 .filter(Boolean)
-                .join(" · ") || "Aucun rattachement géographique connu"
+                .join(", ") || "Aucun rattachement géographique connu"
             : undefined
         }
         actions={
@@ -169,7 +169,7 @@ export default function NodeDetailPage() {
 
             {/* --- Dernières mesures --- */}
             {latest.isLoading && <SkeletonBlock height={96} />}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
               {collected.map((type) => {
                 const info = metricMeta(type);
                 const point = latest.data?.[type];
@@ -220,7 +220,7 @@ export default function NodeDetailPage() {
 
             <NodeStateStrip nodeId={id} />
 
-            <div className="grid grid-cols-12 gap-2.5">
+            <div className="grid grid-cols-12 gap-3">
               {/* --- Séries temporelles --- */}
               <div className="col-span-12 xl:col-span-8 min-w-0">
                 <Panel
@@ -279,8 +279,7 @@ export default function NodeDetailPage() {
                               {
                                 label: meta.label,
                                 data: points.map((point) => point.value),
-                                color: meta.color,
-                                fill: true,
+                                color: "var(--series-1)",
                               },
                             ]}
                           />
@@ -328,7 +327,7 @@ export default function NodeDetailPage() {
               </div>
 
               {/* --- Identité --- */}
-              <div className="col-span-12 xl:col-span-4 space-y-2.5">
+              <div className="col-span-12 xl:col-span-4 space-y-3">
                 <Panel scope={{ period: "live", place: "cet équipement" }} title="Identité">
                   <DefRow label="Nom">{data.name}</DefRow>
                   <DefRow label="Adresse IP" mono>
@@ -442,8 +441,8 @@ export default function NodeDetailPage() {
                           <span className="font-medium">Ordre de travail</span> — {order.title}
                           <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
                             {order.status === "closed" ? "clôturé" : "ouvert"}
-                            {order.ticket?.ref ? ` · ${order.ticket.ref}` : ""}
-                            {order.agent || order.team ? ` · ${[order.team, order.agent].filter(Boolean).join(" · ")}` : ""}
+                            {order.ticket?.ref ? `, ${order.ticket.ref}` : ""}
+                            {order.agent || order.team ? `, ${[order.team, order.agent].filter(Boolean).join(", ")}` : ""}
                           </span>
                         </li>
                       ))}

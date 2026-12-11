@@ -70,7 +70,7 @@ export default function NodesPage() {
   const sort = { key: filters.sort, direction: "asc" };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Équipements"
         subtitle="Parc supervisé, état courant et dernières mesures"
@@ -93,7 +93,7 @@ export default function NodesPage() {
           }}
           onClick={() => setParam("state", null)}
         >
-          <div className="text-[12px] uppercase tracking-[0.07em]" style={{ color: "var(--ink-3)" }}>
+          <div className="text-[12px]" style={{ color: "var(--ink-3)" }}>
             Parc total
           </div>
           <div className="num font-semibold" style={{ fontSize: 20 }}>
@@ -120,7 +120,7 @@ export default function NodesPage() {
               onClick={() => setParam("state", active ? null : state)}
             >
               <div
-                className="text-[12px] uppercase tracking-[0.07em] flex items-center gap-1"
+                className="text-[12px] flex items-center gap-1"
                 style={{ color: "var(--ink-3)" }}
               >
                 <span className="dot" style={{ background: meta.color, width: 6, height: 6 }} />
@@ -138,7 +138,7 @@ export default function NodesPage() {
       </div>
 
       <Panel scope={{ period: "live" }} title="Inventaire" flush>
-        <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
+        <div className="px-(--card-pad-x) py-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>

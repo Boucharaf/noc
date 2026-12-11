@@ -32,7 +32,7 @@ function datedBy(sources) {
   const parts = Object.entries(SOURCE_NAMES)
     .filter(([key]) => sources?.[key])
     .map(([key, name]) => `${num(sources[key])} par ${name}`);
-  return parts.length ? ` · pannes datées par l'outil : ${parts.join(", ")}` : "";
+  return parts.length ? `, pannes datées par l'outil : ${parts.join(", ")}` : "";
 }
 
 export default function AvailabilityRanking() {
@@ -52,11 +52,11 @@ export default function AvailabilityRanking() {
         data?.available
           ? // Disponibilité sur la durée, pondérée par le temps supervisé,
             // avec sa base (INC-01, AM-34).
-            `${num(data.subjects)} ${kind === "node" ? `équipement${pluralS(data.subjects)}` : `lien${pluralS(data.subjects)}`} supervisé${pluralS(data.subjects)} · disponibilité ${pct(
+            `${num(data.subjects)} ${kind === "node" ? `équipement${pluralS(data.subjects)}` : `lien${pluralS(data.subjects)}`} supervisé${pluralS(data.subjects)}, disponibilité ${pct(
               data.average_pct,
               2,
-            )} (pondérée)${classHint(data.classes) ? ` · ${classHint(data.classes)}` : ""}${
-              data.basis?.unsupervised ? ` · ${num(data.basis.unsupervised)} non supervisé${pluralS(data.basis.unsupervised)}, à part` : ""
+            )} (pondérée)${classHint(data.classes) ? `, ${classHint(data.classes)}` : ""}${
+              data.basis?.unsupervised ? `, ${num(data.basis.unsupervised)} non supervisé${pluralS(data.basis.unsupervised)}, à part` : ""
             }${datedBy(data.basis?.sources)}`
           : "journal historique"
       }
@@ -109,7 +109,7 @@ export default function AvailabilityRanking() {
                   </td>
                   <td style={{ color: "var(--ink-2)" }}>
                     {row.site ?? "Site non renseigné"}
-                    {row.class === "core" && " · cœur"}
+                    {row.class === "core" && ", cœur"}
                   </td>
                   <td
                     className="num"

@@ -37,7 +37,9 @@ class PushSubscriptionPayload(BaseModel):
             or parts.port not in (None, 443)
         ):
             raise ValueError("Abonnement refusé : URL de service de push invalide.")
-        if not any(host == allowed or host.endswith(f".{allowed}") for allowed in PUSH_ALLOWED_HOSTS):
+        if not any(
+            host == allowed or host.endswith(f".{allowed}") for allowed in PUSH_ALLOWED_HOSTS
+        ):
             raise ValueError(
                 "Abonnement refusé : service de push non reconnu (PUSH_ALLOWED_HOSTS)."
             )

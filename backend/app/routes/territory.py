@@ -15,7 +15,6 @@ sens partout : voir app/services/geo_service.py.
 from __future__ import annotations
 
 import logging
-
 from datetime import datetime
 from typing import Annotated
 
@@ -108,7 +107,10 @@ async def search_suggest(
 ):
     """Suggestions pendant la frappe, lues dans l'instantané.
     `kinds` : liste séparée par des virgules parmi search_service.KINDS."""
-    wanted = tuple(k for k in (kinds or "").split(",") if k in search_service.KINDS) or search_service.KINDS
+    wanted = (
+        tuple(k for k in (kinds or "").split(",") if k in search_service.KINDS)
+        or search_service.KINDS
+    )
     try:
         return await search_service.suggest(db, q, wanted, limit)
     except live_service.SnapshotUnavailable as exc:
@@ -133,8 +135,18 @@ async def list_incidents(
 ):
     try:
         return await incident_service.list_incidents(
-            db, region, province, site, search, severity, status, limit, offset,
-            organisation=organisation, node_type=node_type, unlocated=unlocated,
+            db,
+            region,
+            province,
+            site,
+            search,
+            severity,
+            status,
+            limit,
+            offset,
+            organisation=organisation,
+            node_type=node_type,
+            unlocated=unlocated,
         )
     except live_service.SnapshotUnavailable as exc:
         raise _unavailable(exc) from exc
@@ -178,8 +190,18 @@ async def incident_history(
 ):
     try:
         return await incident_service.incident_history(
-            db, days, region, province, site, search, severity, status, offset, limit,
-            organisation=organisation, node_type=node_type,
+            db,
+            days,
+            region,
+            province,
+            site,
+            search,
+            severity,
+            status,
+            offset,
+            limit,
+            organisation=organisation,
+            node_type=node_type,
         )
     except live_service.SnapshotUnavailable as exc:
         raise _unavailable(exc) from exc
@@ -204,8 +226,12 @@ async def link_ticket(
     except incident_service.LinkRefused as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     audit_service.record(
-        db, "incident.ci_linked", actor=current_user, target=body.ticket_key,
-        detail=detail, request=request,
+        db,
+        "incident.ci_linked",
+        actor=current_user,
+        target=body.ticket_key,
+        detail=detail,
+        request=request,
     )
     return {"ticket_key": body.ticket_key, **detail}
 
@@ -221,8 +247,12 @@ async def unlink_ticket(
     if detail is None:
         raise HTTPException(404, "Aucun rattachement saisi dans le NOC pour ce ticket")
     audit_service.record(
-        db, "incident.ci_unlinked", actor=current_user, target=ticket_key,
-        detail=detail, request=request,
+        db,
+        "incident.ci_unlinked",
+        actor=current_user,
+        target=ticket_key,
+        detail=detail,
+        request=request,
     )
     return {"ticket_key": ticket_key, **detail}
 
@@ -258,8 +288,16 @@ async def sla_incidents(
 ):
     try:
         return await incident_service.sla_by_group(
-            db, group_by, days, start_at, end_at, region, province, site,
-            organisation=organisation, node_type=node_type,
+            db,
+            group_by,
+            days,
+            start_at,
+            end_at,
+            region,
+            province,
+            site,
+            organisation=organisation,
+            node_type=node_type,
         )
     except live_service.SnapshotUnavailable as exc:
         raise _unavailable(exc) from exc

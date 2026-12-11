@@ -48,7 +48,7 @@ export default function Panel({
           {actions}
           {to && (
             <Link to={to} className="btn btn-ghost btn-sm">
-              {toLabel} ›
+              {toLabel}
             </Link>
           )}
         </div>
@@ -67,6 +67,6 @@ export default function Panel({
 /** Grille de panneaux — 12 colonnes, gouttière serrée (densité NOC). */
 export function PanelGrid({ children, className = "" }) {
   return (
-    <div className={`grid grid-cols-12 gap-2 ${className}`}>{children}</div>
+    <div className={`grid grid-cols-12 gap-3 ${className}`}>{children}</div>
   );
 }

@@ -49,8 +49,8 @@ def _authenticated(credentials: HTTPAuthorizationCredentials | None) -> bool:
     """Jeton d'accès valide ? Le DÉTAIL des contrôles (outils en panne, état
     du schéma, file des notifications) ne se montre qu'à un utilisateur
     connecté, ou à la sonde qui présente INTERNAL_API_KEY : publié à tous, il
-    décrivait l'intérieur du système à n'importe quel visiteur. Le verdict global et le code HTTP, eux, restent
-    publics : ce sont eux que lisent les sondes."""
+    décrivait l'intérieur du système à n'importe quel visiteur. Le verdict
+    global et le code HTTP, eux, restent publics : ce sont eux que lisent les sondes."""
     if credentials is None:
         return False
     import hmac
@@ -69,6 +69,7 @@ def _authenticated(credentials: HTTPAuthorizationCredentials | None) -> bool:
     except HTTPException:
         return False
     return True
+
 
 # Cette route est PUBLIQUE (sondes, répartiteur) pour son verdict ; le détail
 # n'est rendu qu'avec un jeton valide (_authenticated). Le texte d'une exception —
@@ -135,8 +136,7 @@ async def health(
             else {
                 "status": "degraded",
                 "detail": (
-                    "Schéma incomplet — appliquer backend/sql/schema.sql sur "
-                    "la base du NOC."
+                    "Schéma incomplet — appliquer backend/sql/schema.sql sur la base du NOC."
                 ),
             }
         )
@@ -154,7 +154,8 @@ async def health(
         # Une source arrêtée répond mais ne livre plus rien : même verdict que
         # l'en-tête et l'écran Collecte ETL.
         stopped = {
-            tool for tool, streams in (meta.get("source_data") or {}).items()
+            tool
+            for tool, streams in (meta.get("source_data") or {}).items()
             if ((streams or {}).get("nodes") or {}).get("data_until")
         }
         failed = sorted(set(meta.get("tools_failed") or []) | stopped)
@@ -185,7 +186,8 @@ async def health(
         except Exception as exc:  # noqa: BLE001
             logger.warning("Santé : file des notifications illisible (%s)", exc)
             checks["notifications"] = {
-                "status": "unknown", "detail": "File des notifications illisible.",
+                "status": "unknown",
+                "detail": "File des notifications illisible.",
             }
     else:
         checks["notifications"] = {"status": "disabled"}

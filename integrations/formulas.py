@@ -11,7 +11,7 @@ dénominateur, le résultat est None (« non évaluable »), jamais 0.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 SUPERVISED_STATES = ("up", "degraded", "down")
 
@@ -90,8 +90,8 @@ def age_s(stamp: datetime | str | None) -> float | None:
         except ValueError:
             return None
     if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
-    return max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds())
+        stamp = stamp.replace(tzinfo=UTC)
+    return max(0.0, (datetime.now(UTC) - stamp).total_seconds())
 
 
 def confirmed_state(state: str, measured_at: datetime | None,

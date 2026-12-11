@@ -7,7 +7,7 @@ plausible et faux — d'où des tests dédiés.
 """
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from collector.merge import merge_nodes
 from integrations.models import Node
@@ -16,7 +16,7 @@ from integrations.normalize import combine_series
 from integrations.nsp import NSPClient
 from integrations.zabbix import _acknowledged_at, _host_state, _metric_for_item, _to_noc_unit
 
-NOW_MS = int(datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp() * 1000)
+NOW_MS = int(datetime(2026, 10, 1, tzinfo=UTC).timestamp() * 1000)
 
 
 def _nagios(monkeypatch, mode="statusjson"):
@@ -158,7 +158,7 @@ def test_nsp_classic_camel_case_and_epoch_milliseconds(monkeypatch):
 
     monkeypatch.setattr(client, "_get", fake_get)
     (alert,) = asyncio.run(client.fetch_alerts())
-    assert alert.since == datetime(2026, 10, 1, tzinfo=timezone.utc)
+    assert alert.since == datetime(2026, 10, 1, tzinfo=UTC)
     assert alert.acknowledged is True
 
 
@@ -240,11 +240,11 @@ def test_zabbix_acknowledgement_time_ignores_comment_only_actions():
         {"clock": "200", "action": "4"},  # message seul
         {"clock": "300", "action": "6"},  # acquittement + message
     ]
-    assert _acknowledged_at(acknowledges) == datetime.fromtimestamp(300, tz=timezone.utc)
+    assert _acknowledged_at(acknowledges) == datetime.fromtimestamp(300, tz=UTC)
 
 
 def test_series_are_bucketed_not_interleaved():
-    base = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    base = datetime(2026, 10, 1, tzinfo=UTC)
     eth0 = [(base + timedelta(seconds=5), 10.0), (base + timedelta(seconds=65), 12.0)]
     eth1 = [(base + timedelta(seconds=35), 1.0), (base + timedelta(seconds=95), 3.0)]
     points = combine_series([eth0, eth1], "bandwidth_in_mbps", 60)
@@ -288,7 +288,10 @@ def test_itop_ticket_without_ci_is_linked_by_device_cited_in_title():
     assert ticket["cis"] == [{"ref": None, "name": "MANGA-DREP-CPEK01", "from_title": True}]
     plain = client._ticket(
         "Incident",
-        {"key": "1", "fields": {"id": "1", "title": "Incident de connexion", "start_date": "2026-09-05"}},
+        {
+            "key": "1",
+            "fields": {"id": "1", "title": "Incident de connexion", "start_date": "2026-09-05"},
+        },
     )
     assert plain["cis"] == []
 

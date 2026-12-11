@@ -6,7 +6,7 @@ confiance : ne jamais conclure à une fin parce qu'un outil s'est tu, ne
 jamais compter un temps non observé comme disponible.
 """
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from collector import cycle, history
@@ -20,7 +20,7 @@ from app.models import HistAlert, HistState
 from app.services import availability_service as av
 from tests.fakes import FakeSource, MemoryStore
 
-T0 = datetime(2026, 10, 1, 0, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 10, 1, 0, 0, tzinfo=UTC)
 CYCLE = history.INTERVAL
 
 
@@ -369,7 +369,7 @@ def test_unacknowledge_and_severity_are_journaled_once():
 def test_mtta_counts_closed_alerts_and_skips_undated():
     engine = create_engine("sqlite://", poolclass=StaticPool)
     HistAlert.__table__.create(engine)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     common = dict(tool="zabbix", kind="technical", severity="high", opened_at=now,
                   first_seen_at=now, last_seen_at=now, acknowledged=True)
     with sessionmaker(engine)() as db:

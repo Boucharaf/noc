@@ -6,7 +6,7 @@ journal n'existe pas encore (schéma non rejoué) ou si la base ne répond pas,
 les routes répondent `{"available": false, "reason": …}` et les écrans
 l'affichent, au lieu d'une erreur qui ferait échouer toute la page.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.concurrency import run_in_threadpool
@@ -83,7 +83,7 @@ async def history_ranking(
             )
             node_ids = {node["id"] for node in nodes}
         # `hours` : période exacte choisie (6 h n'est pas un jour).
-        start = datetime.now(timezone.utc) - timedelta(hours=hours) if hours else None
+        start = datetime.now(UTC) - timedelta(hours=hours) if hours else None
         return await run_in_threadpool(
             availability_service.ranking, db, kind, days, limit, region, province, site,
             core_ids, node_ids, start,
@@ -106,8 +106,8 @@ async def history_month(
 ):
     """Le tableau de bord d'un mois : disponibilité, pannes et alertes de ce
     mois seulement, d'après le journal et les journaux des outils."""
-    lo = datetime(year, month, 1, tzinfo=timezone.utc)
-    hi = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=timezone.utc)
+    lo = datetime(year, month, 1, tzinfo=UTC)
+    hi = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=UTC)
     core_ids = await live_service.core_node_ids()
 
     def read():

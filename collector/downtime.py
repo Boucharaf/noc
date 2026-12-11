@@ -41,7 +41,7 @@ URL postgresql://). Voir database/netxms_readonly_role.sql pour les droits.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from . import config
 
@@ -90,7 +90,7 @@ def as_period(row) -> Period:
 def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def node_tools(periods) -> set[str]:
@@ -261,15 +261,27 @@ def overlay(periods, downtimes, now: datetime, end_of, supervised=None,
                     report["noc_only_down_s"] += seconds
             if in_down:
                 report["source_down_s"] += seconds
-            emit(p_start, p_end, new_state, row_base, is_open and last and number == len(pieces) - 1,
-                 state if state not in ("filled", "history") else None,
-                 down_start if in_down and down_start < p_start else None)
+            emit(
+                p_start,
+                p_end,
+                new_state,
+                row_base,
+                is_open and last and number == len(pieces) - 1,
+                state if state not in ("filled", "history") else None,
+                down_start if in_down and down_start < p_start else None,
+            )
     return out, {key: round(value) for key, value in report.items()}
 
 
-def apply_to_states(states: list[dict], downtime_rows: list[dict], now: datetime,
-                    end_of, active=frozenset({SOURCE}), objects=None,
-                    horizons=None) -> list[Period]:
+def apply_to_states(
+    states: list[dict],
+    downtime_rows: list[dict],
+    now: datetime,
+    end_of,
+    active=frozenset({SOURCE}),
+    objects=None,
+    horizons=None,
+) -> list[Period]:
     """Corrige toutes les périodes d'équipement d'un lot (bilans journaliers).
 
     `downtime_rows` : lignes de hist_downtime (source, node_id, started_at,
@@ -291,7 +303,7 @@ def apply_to_states(states: list[dict], downtime_rows: list[dict], now: datetime
             grouped.setdefault(row["subject_id"], []).append(row)
         else:
             others.append(as_period(row))
-    for (source, node_id), (_window, subject) in windows.items():
+    for source, node_id in windows:
         if source in active and node_id not in grouped:
             grouped[node_id] = []
     result = others
@@ -300,8 +312,13 @@ def apply_to_states(states: list[dict], downtime_rows: list[dict], now: datetime
         if source:
             window, subject = windows.get((source, subject_id), (None, None))
             corrected, _report = overlay(
-                rows, by_node.get((source, subject_id), []), now, lambda row: end_of(row, now),
-                supervised=window, base=subject, horizon=_horizon(horizons, source),
+                rows,
+                by_node.get((source, subject_id), []),
+                now,
+                lambda row: end_of(row, now),
+                supervised=window,
+                base=subject,
+                horizon=_horizon(horizons, source),
             )
             result.extend(corrected)
         else:
@@ -332,12 +349,20 @@ def source_windows(objects, horizons: dict) -> dict:
             since = max(_aware(since), _aware(complete_since))
             if since >= _aware(horizon):
                 continue
-        subject = Period({
-            "subject_kind": "node", "subject_id": get("node_id"), "node_id": get("node_id"),
-            "name": get("name"), "site": get("site"), "province": get("province"),
-            "region": get("region"), "tools": get("tools"), "state": "up",
-            "measured_state": None,
-        })
+        subject = Period(
+            {
+                "subject_kind": "node",
+                "subject_id": get("node_id"),
+                "node_id": get("node_id"),
+                "name": get("name"),
+                "site": get("site"),
+                "province": get("province"),
+                "region": get("region"),
+                "tools": get("tools"),
+                "state": "up",
+                "measured_state": None,
+            }
+        )
         windows[(get("source"), get("node_id"))] = ((_aware(since), _aware(horizon)), subject)
     return windows
 
@@ -410,7 +435,9 @@ def source_client(source: str = SOURCE):
     from integrations.netxms_db import NetXMSDatabaseClient
 
     return NetXMSDatabaseClient(
-        dsn, config.NETXMS_DOWNTIME_USER, config.NETXMS_DOWNTIME_PASSWORD,
+        dsn,
+        config.NETXMS_DOWNTIME_USER,
+        config.NETXMS_DOWNTIME_PASSWORD,
         timeout_s=config.NETXMS_DOWNTIME_TIMEOUT_S,
     )
 
@@ -421,7 +448,9 @@ def rows_to_store(records: list[dict], merged, source: str = SOURCE) -> list[dic
     Une fin sans début (`start` None : la panne avait commencé avant la
     fenêtre relue) n'est pas une ligne : voir closures()."""
     by_ref = {
-        str(ref): node for node in merged for tool, ref in (node.sources or {}).items()
+        str(ref): node
+        for node in merged
+        for tool, ref in (node.sources or {}).items()
         if tool == source
     }
     tags = config.NETXMS_DOWNTIME_TAGS if source == "netxms" else frozenset()
@@ -433,15 +462,17 @@ def rows_to_store(records: list[dict], merged, source: str = SOURCE) -> list[dic
             continue
         ref = str(record["object_id"])
         node = by_ref.get(ref)
-        rows.append({
-            "source": source,
-            "object_ref": ref,
-            "node_id": node.id if node else f"{source}:{ref}",
-            "name": node.name if node else None,
-            "tag": record.get("tag") or "",
-            "started_at": record["start"],
-            "ended_at": record.get("end"),
-        })
+        rows.append(
+            {
+                "source": source,
+                "object_ref": ref,
+                "node_id": node.id if node else f"{source}:{ref}",
+                "name": node.name if node else None,
+                "tag": record.get("tag") or "",
+                "started_at": record["start"],
+                "ended_at": record.get("end"),
+            }
+        )
     return rows
 
 
@@ -450,7 +481,9 @@ def objects_to_store(objects: list[dict], merged, source: str = SOURCE) -> list[
     le NOC ne connaît pas (aucun équipement fusionné) est écarté : on ne sait
     ni le nommer ni le situer."""
     by_ref = {
-        str(ref): node for node in merged for tool, ref in (node.sources or {}).items()
+        str(ref): node
+        for node in merged
+        for tool, ref in (node.sources or {}).items()
         if tool == source
     }
     rows = []
@@ -458,18 +491,20 @@ def objects_to_store(objects: list[dict], merged, source: str = SOURCE) -> list[
         node = by_ref.get(str(obj["object_id"]))
         if node is None:
             continue
-        rows.append({
-            "source": source,
-            "object_ref": str(obj["object_id"]),
-            "node_id": node.id,
-            "name": node.name,
-            "site": node.site,
-            "province": node.province,
-            "region": node.region,
-            "tools": ",".join(sorted(node.sources)),
-            "supervised_since": obj.get("since"),
-            "managed": bool(obj.get("managed", True)),
-        })
+        rows.append(
+            {
+                "source": source,
+                "object_ref": str(obj["object_id"]),
+                "node_id": node.id,
+                "name": node.name,
+                "site": node.site,
+                "province": node.province,
+                "region": node.region,
+                "tools": ",".join(sorted(node.sources)),
+                "supervised_since": obj.get("since"),
+                "managed": bool(obj.get("managed", True)),
+            }
+        )
     return rows
 
 
@@ -513,12 +548,11 @@ async def _sync_one(source: str, merged, now: datetime, client=None) -> dict:
         config.DATABASE_URL, row_factory=dict_row, connect_timeout=10
     ) as conn:
         async with conn.cursor() as cur:
-            await cur.execute(
-                "SELECT synced_at FROM hist_source_sync WHERE source = %s", (source,)
-            )
+            await cur.execute("SELECT synced_at FROM hist_source_sync WHERE source = %s", (source,))
             previous = await cur.fetchone()
             since = (
-                previous["synced_at"] - _REREAD if previous
+                previous["synced_at"] - _REREAD
+                if previous
                 else now - timedelta(days=_backfill_days(source))
             )
             records = await client.fetch_downtimes(since)
@@ -595,6 +629,12 @@ async def _sync_one(source: str, merged, now: datetime, client=None) -> dict:
             )
         await conn.commit()
     _last_sync[source] = now
-    logger.info("Pannes %s (%s) : %d ligne(s), %d fin(s) relue(s) depuis %s",
-                source, LABELS[source], len(rows), len(ends), since.isoformat())
+    logger.info(
+        "Pannes %s (%s) : %d ligne(s), %d fin(s) relue(s) depuis %s",
+        source,
+        LABELS[source],
+        len(rows),
+        len(ends),
+        since.isoformat(),
+    )
     return {"downtimes": len(rows), "closures": len(ends)}

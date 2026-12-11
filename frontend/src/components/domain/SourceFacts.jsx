@@ -54,7 +54,7 @@ function Interfaces({ facts }) {
       <DefRow label="Activées">
         {num(facts.enabled)}
         <span className="ml-1.5 text-[12px]" style={{ color: "var(--ink-3)" }}>
-          {num(facts.enabled_up, "0")} actives · {num(facts.enabled_down, "0")} inactives
+          {num(facts.enabled_up, "0")} actives, {num(facts.enabled_down, "0")} inactives
         </span>
       </DefRow>
       {facts.watched > 0 && (
@@ -83,7 +83,7 @@ export default function SourceFacts({ details }) {
           <section key={tool}>
             {sources.length > 1 && (
               <h3
-                className="text-[12px] font-semibold uppercase tracking-[0.07em] mb-1"
+                className="text-[12px] font-semibold mb-1"
                 style={{ color: "var(--ink-3)" }}
               >
                 {toolLabel(tool)}

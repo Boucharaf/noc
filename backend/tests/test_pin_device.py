@@ -90,7 +90,10 @@ def test_pin_refused_on_unknown_browser_then_accepted_after_a_password_login(cli
 
 def test_forged_device_cookie_is_refused(client):
     client.cookies.set(auth_service.DEVICE_COOKIE_NAME, "abc.123.def", path="/api/auth")
-    assert client.post("/api/auth/pin-login", json={"username": "agent", "pin": "482913"}).status_code == 403
+    assert (
+        client.post("/api/auth/pin-login", json={"username": "agent", "pin": "482913"}).status_code
+        == 403
+    )
 
 
 def _known(client):
@@ -101,9 +104,7 @@ def test_pin_is_tied_to_the_named_account(client):
     """A02 : un code juste n'ouvre que le compte désigné."""
     _known(client)
     for username in ("chef", "inconnu", ""):
-        response = client.post(
-            "/api/auth/pin-login", json={"username": username, "pin": "482913"}
-        )
+        response = client.post("/api/auth/pin-login", json={"username": username, "pin": "482913"})
         assert response.status_code in (401, 422)
     assert client.post("/api/auth/pin-login", json={"pin": "482913"}).status_code == 422
 
@@ -128,9 +129,14 @@ def test_provisional_password_opens_nothing_but_its_change(client):
     assert client.get("/api/auth/me", headers=headers).status_code == 200
 
     def change(new):
-        return client.patch("/api/auth/me/password", headers=headers, json={
-            "current_password": "mot-de-passe-solide", "new_password": new,
-        }).status_code
+        return client.patch(
+            "/api/auth/me/password",
+            headers=headers,
+            json={
+                "current_password": "mot-de-passe-solide",
+                "new_password": new,
+            },
+        ).status_code
 
     assert change("mot-de-passe-solide") == 422
     assert change("un-autre-mot-de-passe") == 204
@@ -140,10 +146,19 @@ def test_provisional_password_opens_nothing_but_its_change(client):
     assert client.get("/api/users", headers=headers).status_code == 403
 
 
-@pytest.mark.parametrize("phone, ok", [
-    ("+226 70 12 34 56", True), ("70123456", True), ("", True), (None, True),
-    ("abc70123456", False), ("70-12", False), ("70123456;drop", False), ("+" + "1" * 20, False),
-])
+@pytest.mark.parametrize(
+    "phone, ok",
+    [
+        ("+226 70 12 34 56", True),
+        ("70123456", True),
+        ("", True),
+        (None, True),
+        ("abc70123456", False),
+        ("70-12", False),
+        ("70123456;drop", False),
+        ("+" + "1" * 20, False),
+    ],
+)
 def test_phone_format(phone, ok):
     """A16."""
     from app.schemas.users import UserSelfUpdate
@@ -183,25 +198,42 @@ def test_new_chef_noc_must_change_username_and_password_together(client):
     refused = client.get("/api/users", headers=headers)
     assert refused.json()["detail"]["error"] == "credentials_change_required"
     # Changer le seul mot de passe ne suffit pas : l'identifiant resterait connu.
-    assert client.patch("/api/auth/me/password", headers=headers, json={
-        "current_password": "mot-de-passe-solide", "new_password": "un-autre-mot-de-passe",
-    }).status_code == 403
+    assert (
+        client.patch(
+            "/api/auth/me/password",
+            headers=headers,
+            json={
+                "current_password": "mot-de-passe-solide",
+                "new_password": "un-autre-mot-de-passe",
+            },
+        ).status_code
+        == 403
+    )
     assert client.get("/api/auth/me", headers=headers).status_code == 200
 
     def first_login(username, password, current="mot-de-passe-solide"):
-        return client.post("/api/auth/me/first-login", headers=headers, json={
-            "current_password": current, "new_username": username, "new_password": password,
-        }).status_code
+        return client.post(
+            "/api/auth/me/first-login",
+            headers=headers,
+            json={
+                "current_password": current,
+                "new_username": username,
+                "new_password": password,
+            },
+        ).status_code
 
-    assert first_login("CHEF", "un-autre-mot-de-passe") == 422          # même identifiant
-    assert first_login("agent", "un-autre-mot-de-passe") == 409         # identifiant pris
-    assert first_login("chef.ouaga", "mot-de-passe-solide") == 422      # même mot de passe
-    assert first_login("chef ouaga", "un-autre-mot-de-passe") == 422    # format refusé
+    assert first_login("CHEF", "un-autre-mot-de-passe") == 422  # même identifiant
+    assert first_login("agent", "un-autre-mot-de-passe") == 409  # identifiant pris
+    assert first_login("chef.ouaga", "mot-de-passe-solide") == 422  # même mot de passe
+    assert first_login("chef ouaga", "un-autre-mot-de-passe") == 422  # format refusé
     assert first_login("chef.ouaga", "un-autre-mot-de-passe", "faux") == 401
     assert first_login("chef.ouaga", "un-autre-mot-de-passe") == 204
     db.refresh(chef)
     assert (chef.username, chef.must_change_username, chef.must_change_password) == (
-        "chef.ouaga", False, False)
+        "chef.ouaga",
+        False,
+        False,
+    )
     assert auth_service.verify_password("un-autre-mot-de-passe", chef.password_hash)
     # Plus rien à changer : la route ne sert qu'une fois.
     assert first_login("chef.bobo", "encore-un-mot-de-passe", "un-autre-mot-de-passe") == 409

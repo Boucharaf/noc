@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Maximize2, Volume2, VolumeX, X } from "lucide-react";
 
@@ -9,6 +9,8 @@ import { slaStatusMeta } from "../lib/itop";
 import { fleetColor, severityMeta } from "../lib/vocabulary";
 import { useClock } from "../hooks/useClock";
 import { useRealtime } from "../hooks/useRealtime";
+import { homeRoute } from "../lib/permissions";
+import { useAuthStore } from "../store/auth";
 import TerritoryMap from "../components/domain/TerritoryMap";
 import { useGeoBreakdown, useItopIncidents, useNetworkKpi } from "../hooks/queries";
 
@@ -76,10 +78,7 @@ function HeadlineKpi({ label, value, color, emphasis = false }) {
       >
         {value}
       </span>
-      <span
-        className="text-[12px] uppercase tracking-[0.08em] mt-1 whitespace-nowrap"
-        style={{ color: "var(--ink-3)" }}
-      >
+      <span className="text-[14px] mt-1.5 whitespace-nowrap" style={{ color: "var(--ink-2)" }}>
         {label}
       </span>
     </div>
@@ -111,7 +110,9 @@ export default function WallboardPage() {
     }
   });
   const soundRef = useRef(sound);
-  soundRef.current = sound;
+  useEffect(() => {
+    soundRef.current = sound;
+  }, [sound]);
   const toggleSound = () => {
     const next = !sound;
     setSound(next);
@@ -144,13 +145,24 @@ export default function WallboardPage() {
     () => typeof document !== "undefined" && document.fullscreenEnabled,
   );
 
+  // Quitter le mur : retour à l'écran précédent s'il y en a un DANS
+  // l'application, sinon à l'accueil du rôle. Un mur ouvert directement
+  // (favori, poste de salle en mode kiosque) n'a pas d'écran précédent :
+  // navigate(-1) sortait alors de l'application ou ne faisait rien.
+  // `idx` est l'index que React Router tient dans l'historique.
+  const role = useAuthStore((s) => s.user?.role);
+  const leave = useCallback(() => {
+    if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+    else navigate(homeRoute(role), { replace: true });
+  }, [navigate, role]);
+
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === "Escape") navigate(-1);
+      if (event.key === "Escape" && !event.defaultPrevented) leave();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [navigate]);
+  }, [leave]);
 
   const d = incidents.data;
   const bySeverity = d?.by_severity ?? {};
@@ -188,7 +200,7 @@ export default function WallboardPage() {
             <h1 className="text-[24px] font-semibold tracking-tight">NOC RESINA</h1>
           </div>
           <span className="text-[13px]" style={{ color: "var(--ink-3)" }}>
-            Incidents iTop · tout le réseau
+            Incidents iTop, tout le réseau
           </span>
         </div>
 
@@ -244,6 +256,7 @@ export default function WallboardPage() {
             className="btn btn-ghost"
             onClick={toggleSound}
             aria-pressed={sound}
+            aria-label="Alerte sonore des nouveaux incidents critiques"
             title={sound ? "Couper l'alerte sonore des nouveaux critiques" : "Activer l'alerte sonore des nouveaux critiques"}
           >
             {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
@@ -254,11 +267,18 @@ export default function WallboardPage() {
               className="btn btn-ghost"
               onClick={() => document.documentElement.requestFullscreen?.()}
               title="Plein écran"
+              aria-label="Passer en plein écran"
             >
               <Maximize2 size={16} />
             </button>
           )}
-          <button type="button" className="btn btn-ghost" onClick={() => navigate(-1)} title="Quitter (Échap)">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={leave}
+            title="Quitter (Échap)"
+            aria-label="Quitter le mur d'écrans"
+          >
             <X size={16} />
           </button>
         </div>
@@ -270,14 +290,18 @@ export default function WallboardPage() {
           {["critical", "high", "medium", "low"].map((key) => {
             const meta = severityMeta(key);
             const value = bySeverity[key] ?? 0;
+            // Seul un incident CRITIQUE colore toute sa case : c'est ce qui
+            // doit attirer l'œil depuis le fond de la salle. Les autres
+            // gravités ne colorent que leur chiffre.
+            const alarming = key === "critical" && value > 0;
             return (
               <div
                 key={key}
                 className="panel flex-1 flex flex-col items-center justify-center"
                 style={{
-                  borderColor: value ? meta.color : "var(--border)",
-                  background: value
-                    ? `color-mix(in srgb, ${meta.color} 9%, var(--surface))`
+                  borderColor: alarming ? meta.color : "var(--border)",
+                  background: alarming
+                    ? `color-mix(in srgb, ${meta.color} 12%, var(--surface))`
                     : "var(--surface)",
                 }}
               >
@@ -287,10 +311,7 @@ export default function WallboardPage() {
                 >
                   {count(value)}
                 </span>
-                <span
-                  className="text-[14px] font-semibold uppercase tracking-[0.1em] mt-1"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <span className="text-[16px] font-semibold mt-1.5" style={{ color: "var(--ink-2)" }}>
                   {meta.label}
                 </span>
               </div>
@@ -322,10 +343,10 @@ export default function WallboardPage() {
                         </span>
                         <span className="block text-[13px] truncate" style={{ color: "var(--ink-3)" }}>
                           <span className="num">{row.ref}</span>
-                          {" · "}
+                          {", "}
                           {row.node_name ?? "équipement non identifié"}
                           {row.site || row.province
-                            ? ` · ${[row.site, row.province].filter(Boolean).join(", ")}`
+                            ? `, ${[row.site, row.province].filter(Boolean).join(", ")}`
                             : ""}
                         </span>
                       </td>
@@ -433,7 +454,7 @@ export default function WallboardPage() {
           </div>
 
           <div className="panel p-3">
-            <div className="text-[13px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
+            <div className="text-[14px]" style={{ color: "var(--ink-2)" }}>
               Plus ancien ticket ouvert
             </div>
             <div className="num font-bold leading-none mt-1" style={{ fontSize: 38, color: "var(--sev-medium)" }}>
@@ -458,7 +479,9 @@ export default function WallboardPage() {
             Données iTop non rafraîchies depuis {Math.round((d.snapshot_age_s ?? 0) / 60)} min
           </span>
         )}
-        <span className="ml-auto">Source : iTop · alertes des outils dans le NOC (« Alertes outils »)</span>
+        <span className="ml-auto">
+          Source : iTop. Les alertes des outils de supervision sont sur l'écran Alertes du NOC.
+        </span>
       </footer>
     </div>
   );

@@ -5,6 +5,10 @@ Ce chapitre répond, pour chaque chiffre du NOC, à trois questions :
 référence à consulter quand un utilisateur demande « pourquoi ce chiffre ? »
 ou « pourquoi n'a-t-il pas bougé ? ».
 
+Pour le détail des formules du catalogue KPI, y compris les indicateurs qui
+ne sont pas encore calculables faute de données sources, voir
+[Formules des métriques et KPI](14-formules-des-metriques.md).
+
 ## Les trois rythmes
 
 Toute donnée affichée suit l'un de ces trois rythmes.
@@ -165,9 +169,12 @@ d'acquittement) tel qu'il était au dernier cycle.
 
 La **fiche d'un site** donne : état général (même règle que la carte), région,
 province, coordonnées GPS, équipements (dont hors service et en maintenance),
-parc en service, alertes (dont critiques), incidents iTop, structures. Énergie
-secteur/batterie, température du shelter, liaison PTP et contacts
-d'intervention sont affichés « Non disponible », avec la raison
+parc en service, alertes (dont critiques), incidents iTop, structures, et les
+**contacts d'intervention** : les personnes actives d'iTop dont le **lieu**
+(`location_id`) est celui des équipements du site (nom, fonction, organisation,
+téléphone, courriel ; 10 au plus, le reste annoncé). Sans personne rattachée,
+la fiche dit pourquoi. Énergie secteur/batterie, température du shelter et
+liaison PTP sont affichés « Non disponible », avec la raison
 (`geo_service.SITE_FACILITIES`) : aucune source ne les publie aujourd'hui, et
 rien n'est estimé.
 

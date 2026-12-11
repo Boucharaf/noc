@@ -24,7 +24,7 @@ import asyncio
 import logging
 import time
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from integrations.base import SourceClient, _safe_error
 from integrations.models import Alert, Node, ToolHealth, ToolSnapshot
@@ -32,7 +32,12 @@ from integrations.models import Alert, Node, ToolHealth, ToolSnapshot
 from . import config, downtime, history, identity, retention, tool_health
 from .curate import curate
 from .merge import MergedNode, attach_alerts, merge_nodes
-from .operations import active_maintenance_keys, link_operations
+from .operations import (
+    active_maintenance_keys,
+    link_operations,
+    link_site_contacts,
+    source_locations,
+)
 from .rollup import export_accumulator, observe, rollup_key
 from .state import SnapshotStore, build_meta
 from .trend import sample as trend_sample
@@ -227,7 +232,7 @@ async def _frozen_since(name: str, client) -> datetime | None:
     if horizon is None:
         return None
     limit = timedelta(hours=config.SOURCE_FROZEN_HOURS)
-    if datetime.now(timezone.utc) - horizon <= limit:
+    if datetime.now(UTC) - horizon <= limit:
         return None
     logger.debug("%s : source arrêtée au %s", name, horizon.isoformat())
     return horizon
@@ -236,6 +241,7 @@ async def _frozen_since(name: str, client) -> datetime | None:
 OPERATIONS_LABEL = {
     "maintenance": "maintenances non lues",
     "work_orders": "interventions non lues",
+    "site_contacts": "contacts des sites non lus",
 }
 
 
@@ -268,13 +274,21 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
     )
     operations_tasks = {
         label: asyncio.create_task(getattr(client, method)())
-        for label, method in (("maintenance", "fetch_maintenance"), ("work_orders", "fetch_work_orders"))
-        if getattr(type(client), method) is not getattr(SourceClient, method)
+        for label, method in (
+            ("maintenance", "fetch_maintenance"),
+            ("work_orders", "fetch_work_orders"),
+            ("site_contacts", "fetch_site_contacts"),
+        )
+        # getattr avec défaut : un connecteur qui n'hérite pas de SourceClient
+        # (doublure de test, outil ancien) n'a pas forcément chaque méthode.
+        if getattr(type(client), method, None) not in (None, getattr(SourceClient, method))
     }
     results = await asyncio.gather(nodes_task, alerts_task, return_exceptions=True)
     notes: list[str] = []
     latest_read = latest_task is not None
-    operations: dict[str, tuple | None] = {"maintenance": None, "work_orders": None}
+    operations: dict[str, tuple | None] = {
+        "maintenance": None, "work_orders": None, "site_contacts": None,
+    }
     for label, task in operations_tasks.items():
         try:
             operations[label] = tuple(await task)
@@ -298,7 +312,7 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
     alerts_complete = True
     errors: list[str] = []
 
-    for label, result in zip(("inventaire", "alertes"), results):
+    for label, result in zip(("inventaire", "alertes"), results, strict=True):
         if isinstance(result, BaseException):
             message = _safe_error(result)
             logger.warning("%s : échec de la collecte des %s — %s", name, label, message)
@@ -336,12 +350,9 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
 
     data_until = await _frozen_since(name, client)
     if data_until is not None:
-        nodes = [
-            replace(node, stale=True, frozen=True, observed_at=data_until) for node in nodes
-        ]
+        nodes = [replace(node, stale=True, frozen=True, observed_at=data_until) for node in nodes]
         alerts = [
-            replace(alert, stale=True, frozen=True, last_observed_at=data_until)
-            for alert in alerts
+            replace(alert, stale=True, frozen=True, last_observed_at=data_until) for alert in alerts
         ]
         # Des mesures d'une source arrêtée ne sont pas des mesures actuelles.
         latest = {}
@@ -353,9 +364,7 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
         alerts=len(alerts) if alerts_complete else None,
         metrics=sum(len(values) for values in latest.values()) if latest_read else None,
     )
-    logger.info(
-        "%s : %d équipement(s), %d alerte(s) active(s)", name, len(nodes), len(alerts)
-    )
+    logger.info("%s : %d équipement(s), %d alerte(s) active(s)", name, len(nodes), len(alerts))
     return ToolSnapshot(
         health=health,
         nodes=tuple(nodes),
@@ -365,6 +374,7 @@ async def poll_tool(name: str, client) -> ToolSnapshot:
         latest=latest,
         maintenance=operations["maintenance"],
         work_orders=operations["work_orders"],
+        site_contacts=operations["site_contacts"],
         data_until=data_until,
     )
 
@@ -395,7 +405,7 @@ async def run_cycle(
     timeout_s: float,
 ) -> dict:
     """Exécute un cycle et publie seulement s'il existe une source valide."""
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     started = time.perf_counter()
 
     tasks = {
@@ -403,7 +413,7 @@ async def run_cycle(
         for name, client in clients.items()
     }
 
-    done, pending = await asyncio.wait(tasks.values(), timeout=timeout_s)
+    _done, pending = await asyncio.wait(tasks.values(), timeout=timeout_s)
 
     # Les tâches encore en cours sont annulées : le cycle suivant repartira
     # proprement. Les laisser vivre ferait s'empiler les requêtes vers un
@@ -423,6 +433,7 @@ async def run_cycle(
     healths: dict[str, ToolHealth] = {}
     maintenance_records: list[dict] = []
     work_order_records: list[dict] = []
+    site_contact_records: list[dict] = []
 
     async def collect_stream(
         name: str,
@@ -506,6 +517,7 @@ async def run_cycle(
         for collection, records, destination in (
             ("maintenance", snapshot.maintenance, maintenance_records),
             ("work_orders", snapshot.work_orders, work_order_records),
+            ("site_contacts", snapshot.site_contacts, site_contact_records),
         ):
             if records is not None:
                 await store.write_source_data(name, collection, list(records), started_at)
@@ -535,8 +547,7 @@ async def run_cycle(
     )
     if not has_source_snapshot:
         logger.error(
-            "Aucune source ni collecte mémorisée disponible : "
-            "instantané précédent conservé"
+            "Aucune source ni collecte mémorisée disponible : instantané précédent conservé"
         )
         await _record_tool_health(healths, source_data_status, started_at)
         return {
@@ -546,6 +557,8 @@ async def run_cycle(
             "source_data": source_data_status,
         }
 
+    # Lieux iTop relevés avant fusion et nettoyage (contacts des sites).
+    locations = source_locations(all_nodes)
     merged, report = merge_nodes(all_nodes)
     merged, cleanup = curate(merged)
     # Avant tout rattachement (alertes, maintenances, historique) : tous
@@ -567,6 +580,7 @@ async def run_cycle(
     itsm_tickets = [alert for alert in all_alerts if alert.kind == "itsm_ticket"]
 
     link_operations(merged, maintenance_records, work_order_records)
+    link_site_contacts(merged, locations, site_contact_records)
     # Maintenance en cours : celle que déclarent iTop (changements) et Zabbix,
     # plus les équipements que leur outil dit en maintenance (Nagios
     # downtime, hôte Zabbix en maintenance) — `state` le porte déjà.
@@ -617,12 +631,14 @@ async def run_cycle(
     # AVANT l'instantané : le backend recale ses caches sur la version de
     # l'instantané (clé meta) et relirait sinon les valeurs du cycle précédent.
     await store.write_latest(latest_values)
-    await store.write_operations(maintenance_records, work_order_records)
+    await store.write_operations(maintenance_records, work_order_records, site_contact_records)
     await store.write_snapshot(merged, all_alerts, meta)
     try:
-        await store.append_trend(trend_sample(
-            merged, [a for a in all_alerts if not a.frozen], maintenance[0], started_at
-        ))
+        await store.append_trend(
+            trend_sample(
+                merged, [a for a in all_alerts if not a.frozen], maintenance[0], started_at
+            )
+        )
     except Exception:  # noqa: BLE001 — les mini-courbes ne valent pas un cycle perdu
         logger.exception("Historique court non enregistré")
 
@@ -637,8 +653,7 @@ async def run_cycle(
     elif config.HISTORY_ENABLED:
         try:
             await asyncio.wait_for(
-                history.record(merged, all_alerts, maintenance[0], source_data_status,
-                               started_at),
+                history.record(merged, all_alerts, maintenance[0], source_data_status, started_at),
                 timeout=config.HISTORY_TIMEOUT_S,
             )
         except Exception:  # noqa: BLE001

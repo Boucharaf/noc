@@ -101,7 +101,7 @@ export default function AccountPage() {
   };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader title="Mon compte" subtitle="Identifiants, sécurité et préférences d'affichage" />
 
       {feedback && (
@@ -110,7 +110,7 @@ export default function AccountPage() {
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {user && (
           <IdentityPanel
             // Remonté à chaque changement de compte : le formulaire repart
@@ -133,7 +133,7 @@ export default function AccountPage() {
         <PasswordPanel onChanged={() => handleLogout("password_changed")} />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <Panel title="Affichage">
           <div className="space-y-3">
             <Field
@@ -192,7 +192,7 @@ export default function AccountPage() {
           </div>
         </Panel>
 
-        <Panel title="Notifications navigateur" bodyClassName="flex flex-col justify-center">
+        <Panel title="Notifications navigateur" bodyClassName="flex flex-col">
           <p className="text-[12px] mb-2" style={{ color: "var(--ink-2)" }}>
             Recevez les incidents critiques même lorsque l'onglet n'est pas au premier
             plan. Seules les gravités {" "}

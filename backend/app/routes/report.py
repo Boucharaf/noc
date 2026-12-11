@@ -68,11 +68,17 @@ async def download_monthly_report(
         # (voir frontend/src/lib/download.js) : renvoyer un détail lisible.
         raise HTTPException(
             status_code=500,
-            detail="Le rapport n'a pas pu être généré. La cause est consignée dans les journaux du backend.",
+            detail=(
+                "Le rapport n'a pas pu être généré. "
+                "La cause est consignée dans les journaux du backend."
+            ),
         ) from exc
 
     audit_service.record(
-        db, "report.downloaded", actor=user, target=f"mensuel {y}-{m:02d} ({format})",
+        db,
+        "report.downloaded",
+        actor=user,
+        target=f"mensuel {y}-{m:02d} ({format})",
         request=request,
     )
     return FileResponse(
@@ -98,13 +104,18 @@ async def download_weekly_report(
     now = datetime.now(UTC)
     year, week, _day = now.isocalendar()
     audit_service.record(
-        db, "report.downloaded", actor=user, target=f"hebdomadaire {year}-S{week:02d}",
+        db,
+        "report.downloaded",
+        actor=user,
+        target=f"hebdomadaire {year}-S{week:02d}",
         request=request,
     )
     # Fichier temporaire : supprimé une fois envoyé, sinon chaque
     # téléchargement laisserait un rapport complet dans /tmp.
     return FileResponse(
-        path, media_type=_MEDIA_TYPES["pdf"], filename=f"rapport-noc-{year}-S{week:02d}.pdf",
+        path,
+        media_type=_MEDIA_TYPES["pdf"],
+        filename=f"rapport-noc-{year}-S{week:02d}.pdf",
         background=BackgroundTask(_remove_quietly, path),
     )
 
@@ -152,9 +163,12 @@ async def freeze_report(
         logger.exception("Rapport %02d/%d : figement en échec", body.month, body.year)
         raise HTTPException(status_code=500, detail=_GENERATION_FAILED) from exc
     audit_service.record(
-        db, "report.frozen", actor=user,
+        db,
+        "report.frozen",
+        actor=user,
         target=f"{body.year}-{body.month:02d} révision {result['revision']}",
-        detail={"reason": result["reason"], "sha256": result["pdf_sha256"]}, request=request,
+        detail={"reason": result["reason"], "sha256": result["pdf_sha256"]},
+        request=request,
     )
     return result
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import TestCase
 
@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.services import alerts_service, kpi_service, live_service, metrics_service  # noqa: E402
+from backend.tests.database_safety import validate_test_database_url  # noqa: E402
+from backend.tests.fakes import FakeSource, MemoryStore  # noqa: E402
 from collector.cycle import (  # noqa: E402
     _cached_alerts,
     _cached_nodes,
@@ -27,11 +28,11 @@ from integrations.models import Alert, NetworkInterface, Node, ToolHealth, to_js
 from integrations.netxms import NetXMSClient  # noqa: E402
 from integrations.normalize import severity  # noqa: E402
 from integrations.zabbix import _host_state, _metric_for_item, _to_noc_unit  # noqa: E402
-from backend.tests.database_safety import validate_test_database_url  # noqa: E402
-from backend.tests.fakes import FakeSource, MemoryStore  # noqa: E402
+from starlette.requests import Request  # noqa: E402
+
 from app.core import rate_limit as rate_limit_module  # noqa: E402
 from app.core.rate_limit import client_ip  # noqa: E402
-from starlette.requests import Request  # noqa: E402
+from app.services import alerts_service, kpi_service, live_service, metrics_service  # noqa: E402
 
 
 def test_warning_and_disk_percentage_units_are_normalized():
@@ -176,7 +177,7 @@ def test_alert_name_fallback_does_not_attach_to_ambiguous_equipment():
         ref="alert-1",
         severity="high",
         message="Host down",
-        since=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        since=datetime(2025, 1, 1, tzinfo=UTC),
         node_name="router-a.example.net",
     )
 
@@ -256,7 +257,7 @@ def test_malformed_cached_source_is_rejected_as_a_whole():
         ref="problem-1",
         severity="critical",
         message="Host down",
-        since=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        since=datetime(2025, 1, 1, tzinfo=UTC),
     )
     alert_payload = {
         "collected_at": "2025-01-01T00:00:00+00:00",
@@ -302,14 +303,14 @@ def test_collector_counts_and_broadcasts_only_technical_alerts(monkeypatch):
         ref="event-1",
         severity="critical",
         message="Host down",
-        since=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        since=datetime(2025, 1, 1, tzinfo=UTC),
     )
     ticket = Alert(
         tool="itop",
         ref="incident-1",
         severity="critical",
         message="Ticket ouvert",
-        since=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        since=datetime(2025, 1, 1, tzinfo=UTC),
         kind="itsm_ticket",
     )
 
@@ -415,7 +416,7 @@ def test_collector_retains_last_source_data_and_marks_it_stale(monkeypatch):
         ref="problem-1",
         severity="critical",
         message="Host down",
-        since=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        since=datetime(2025, 1, 1, tzinfo=UTC),
         node_ref="host-1",
     )
 
@@ -533,8 +534,8 @@ def test_network_series_averages_each_node_before_population(monkeypatch):
 
     def resolve_window(_period, _start, _end):
         return (
-            datetime(2025, 1, 1, tzinfo=timezone.utc),
-            datetime(2025, 1, 2, tzinfo=timezone.utc),
+            datetime(2025, 1, 1, tzinfo=UTC),
+            datetime(2025, 1, 2, tzinfo=UTC),
         )
 
     async def fetch_node_series(node, _metric, _start, _end):
@@ -630,7 +631,7 @@ def test_planned_maintenance_is_excluded_from_daily_availability():
     from collector import rollup
     from collector.merge import MergedNode
 
-    day = datetime(2025, 1, 1, tzinfo=timezone.utc).date()
+    day = datetime(2025, 1, 1, tzinfo=UTC).date()
     rollup._ACCUMULATOR.clear()
     nodes = [
         MergedNode(
@@ -654,7 +655,7 @@ def test_rollup_keeps_all_sites_total_including_nodes_without_a_site():
     from collector import cycle, rollup
     from collector.merge import MergedNode
 
-    day = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    day = datetime(2025, 1, 1, tzinfo=UTC)
     nodes = [
         MergedNode(
             id="located",
@@ -713,6 +714,7 @@ def test_integration_database_guard_accepts_explicit_test_database():
 
 def test_refresh_rotation_reports_success_duplicate_and_replay(monkeypatch):
     from datetime import timedelta
+
     from app.core import session_store
 
     outcomes = iter((2, 1, 0))
@@ -721,7 +723,7 @@ def test_refresh_rotation_reports_success_duplicate_and_replay(monkeypatch):
         "eval",
         lambda *_args: next(outcomes),
     )
-    expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+    expires = datetime.now(UTC) + timedelta(minutes=5)
 
     assert (
         session_store.rotate_refresh_session("old", 7, "new-1", expires)
@@ -778,7 +780,7 @@ def test_zabbix_latest_metrics_are_fetched_once_and_averaged(monkeypatch):
     from integrations.zabbix import ZabbixClient
 
     client = ZabbixClient("https://zabbix.example")
-    clock = str(int(datetime.now(timezone.utc).timestamp()))
+    clock = str(int(datetime.now(UTC).timestamp()))
     calls = []
 
     async def items(node_ref, metric_type):
@@ -825,7 +827,7 @@ def test_zabbix_interface_traffic_is_summed_per_interval(monkeypatch):
     from integrations.zabbix import ZabbixClient
 
     client = ZabbixClient("https://zabbix.example")
-    clock = str(int(datetime.now(timezone.utc).timestamp()))
+    clock = str(int(datetime.now(UTC).timestamp()))
 
     async def items(_node_ref, _metric):
         return [
@@ -844,8 +846,8 @@ def test_zabbix_interface_traffic_is_summed_per_interval(monkeypatch):
 
     monkeypatch.setattr(client, "_items_for", items)
     monkeypatch.setattr(client, "_fetch_history_window", history)
-    start = datetime.fromtimestamp(int(clock) - 10, timezone.utc)
-    end = datetime.fromtimestamp(int(clock) + 10, timezone.utc)
+    start = datetime.fromtimestamp(int(clock) - 10, UTC)
+    end = datetime.fromtimestamp(int(clock) + 10, UTC)
     try:
         points = asyncio.run(
             client.fetch_history("42", "bandwidth_in_mbps", start, end)
@@ -887,7 +889,7 @@ def test_zabbix_problem_get_uses_eventid_cursor(monkeypatch):
     client = zabbix.ZabbixClient("https://zabbix.example")
     monkeypatch.setattr(zabbix, "_PROBLEM_PAGE_SIZE", 2)
     calls = []
-    clock = str(int(datetime.now(timezone.utc).timestamp()))
+    clock = str(int(datetime.now(UTC).timestamp()))
 
     async def call(method, params):
         calls.append((method, params))
@@ -1049,8 +1051,8 @@ def test_netxms_history_errors_do_not_turn_into_empty_measurements():
         raise ToolUnavailable("netxms", "HTTP 503")
 
     client._get = fail
-    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    end = datetime(2025, 1, 2, tzinfo=timezone.utc)
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    end = datetime(2025, 1, 2, tzinfo=UTC)
 
     async def fetch():
         try:

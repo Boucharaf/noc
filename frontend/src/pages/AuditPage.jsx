@@ -39,7 +39,7 @@ function describe(detail) {
       parts.push(`${key} : ${value}`);
     }
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export default function AuditPage() {
@@ -104,10 +104,10 @@ export default function AuditPage() {
   ];
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Journal d'audit"
-        subtitle="Connexions, comptes et objectifs SLA — qui a fait quoi, quand, depuis où"
+        subtitle="Qui a fait quoi, quand et depuis où : connexions, comptes et objectifs SLA"
         actions={
           <Toolbar>
             <FilterSelect

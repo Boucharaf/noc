@@ -107,15 +107,15 @@ def test_percentile_p95_ignores_isolated_peak():
 
 
 # -- Performance réseau : seuils, mesures calculées, liens (KPI-19 à KPI-24) ----
-from datetime import datetime, timezone  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
 
 from app.core import config  # noqa: E402
 
-T = datetime(2025, 1, 1, tzinfo=timezone.utc)
+T = datetime(2025, 1, 1, tzinfo=UTC)
 
 
 def _iso(minute):
-    return datetime(2025, 1, 1, 8, minute, tzinfo=timezone.utc).isoformat()
+    return datetime(2025, 1, 1, 8, minute, tzinfo=UTC).isoformat()
 
 
 def test_thresholds_follow_the_agency_proposal_and_the_link_class():
@@ -159,7 +159,7 @@ def _patch_series(monkeypatch, nodes, series):
 
     monkeypatch.setattr(metrics_service.live_service, "get_nodes", get_nodes)
     monkeypatch.setattr(metrics_service.history_service, "resolve_window",
-                        lambda *_a: (T, datetime(2025, 1, 2, tzinfo=timezone.utc)))
+                        lambda *_a: (T, datetime(2025, 1, 2, tzinfo=UTC)))
     monkeypatch.setattr(metrics_service.history_service, "fetch_node_series", fetch)
     monkeypatch.setattr(metrics_service.history_service, "serves_history", lambda _tool: True)
 

@@ -23,10 +23,11 @@ contenu.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+from collector.operations import window_is_active
 
 from app.services import geo_service, live_service
-from collector.operations import window_is_active
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -115,7 +116,7 @@ async def list_windows(
     search: str | None = None,
 ) -> dict:
     """Maintenances planifiées (changements iTop, maintenances Zabbix)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     records, nodes_by_id = await _filtered(
         await live_service.get_maintenance(), region, province, site, search
     )
@@ -143,7 +144,7 @@ async def list_work_orders(
     search: str | None = None,
 ) -> dict:
     """Interventions : ordres de travail iTop, ouverts et récents."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     records, nodes_by_id = await _filtered(
         await live_service.get_work_orders(), region, province, site, search
     )

@@ -70,8 +70,9 @@ class MemoryStore:
     async def write_latest(self, latest):
         self.latest = latest
 
-    async def write_operations(self, maintenance, work_orders):
+    async def write_operations(self, maintenance, work_orders, site_contacts=None):
         self.operations = (maintenance, work_orders)
+        self.site_contacts = site_contacts or []
 
     async def append_trend(self, point):
         self.trend.append(point)

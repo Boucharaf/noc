@@ -20,7 +20,7 @@ import {
   useItopIncidents,
   useLiveTrend,
 } from "../hooks/queries";
-import { scopeLabel, useScopeStore } from "../store/scope";
+import { useScopeStore } from "../store/scope";
 
 /**
  * Incidents — tickets iTop UNIQUEMENT.
@@ -185,13 +185,13 @@ export default function IncidentsPage() {
     { key: "title", header: "Incident", wrap: true, render: (row) => row.title },
     {
       key: "where",
-      header: "Équipement · localité",
+      header: "Équipement et localité",
       wrap: true,
       render: (row) => (
         <span>
           <span className="font-medium">{row.node_name ?? "CI non rattaché"}</span>
           <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-            {[row.site, row.province, row.region].filter(Boolean).join(" · ") || "localité inconnue"}
+            {[row.site, row.province, row.region].filter(Boolean).join(", ") || "localité inconnue"}
           </span>
         </span>
       ),
@@ -284,13 +284,13 @@ export default function IncidentsPage() {
   ];
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <PageHeader
         title="Incidents iTop"
-        subtitle={`Tickets ouverts dans iTop — ${scopeLabel(scope)}`}
+        subtitle="Tickets ouverts dans iTop"
       />
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Stat query={query}
           sources="incidents"
           label="Incidents ouverts"
@@ -347,7 +347,7 @@ export default function IncidentsPage() {
                   ? "var(--sev-medium)"
                   : "var(--sev-critical)"
           }
-          hint={data && `${num(data.network_unlocated)} ticket${pluralS(data.network_unlocated)} sans équipement · voir la file`}
+          hint={data && `${num(data.network_unlocated)} ticket${pluralS(data.network_unlocated)} sans équipement, voir la file`}
         />
       </div>
 
@@ -355,7 +355,7 @@ export default function IncidentsPage() {
           n'a pas de localité propre ; il n'est situé que par l'équipement
           concerné (CI lié, ou équipement cité dans le titre). */}
       {view === "open" && data && (
-        <div className="grid grid-cols-12 gap-2 items-stretch">
+        <div className="grid grid-cols-12 gap-3 items-stretch">
           <Panel scope={{ period: "live" }}
             title="Ancienneté des tickets ouverts"
             subtitle="en rouge : déjà hors délai (SLA)"
@@ -374,7 +374,7 @@ export default function IncidentsPage() {
           </Panel>
           <Panel scope={{ period: "live" }}
             title="Circuit de traitement"
-            subtitle="Nouveau → Affecté → En cours → Résolu · tickets ouverts par étape · clic pour filtrer"
+            subtitle="tickets ouverts à chaque étape, de Nouveau à Résolu"
             className="col-span-12 lg:col-span-6"
           >
             <Bars
@@ -408,14 +408,14 @@ export default function IncidentsPage() {
       )}
 
       {view === "open" && data && (
-        <div className="grid grid-cols-12 gap-2 items-stretch">
+        <div className="grid grid-cols-12 gap-3 items-stretch">
           <Panel scope={{ period: "live" }}
             title="Tickets iTop par région"
             // INC-11 : les parts régionales sont calculées sur les tickets
             // LOCALISABLES ; les non localisés sont comptés à part.
-            subtitle={`% sur ${num(data.network_located)} tickets localisables · ${num(
+            subtitle={`% sur ${num(data.network_located)} tickets localisables, ${num(
               data.network_unlocated,
-            )} non localisé${pluralS(data.network_unlocated)} · clic pour filtrer`}
+            )} non localisé${pluralS(data.network_unlocated)} à part`}
             className="col-span-12 lg:col-span-6"
           >
             <ul className="space-y-1">
@@ -506,7 +506,7 @@ export default function IncidentsPage() {
             ]}
           />
         </div>
-        <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
+        <div className="px-(--card-pad-x) py-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
@@ -518,7 +518,7 @@ export default function IncidentsPage() {
                   : `ticket${pluralS(listTotal)} ouvert${pluralS(listTotal)} sur ${span}`}
                 {view === "history" && history.data && (
                   <>
-                    {" · "}
+                    {", "}
                     <span className="num">{num(history.data.resolved)}</span> résolu{pluralS(history.data.resolved)} ·{" "}
                     <span
                       className="num"
@@ -637,7 +637,7 @@ function StageTimes({ times, span }) {
         ))}
       </div>
       <p className="mt-1" style={{ color: "var(--ink-3)" }}>
-        {span} · base : {times.basis_label}
+        {span}, base : {times.basis_label}
       </p>
     </div>
   );

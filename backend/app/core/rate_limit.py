@@ -14,12 +14,13 @@ from fastapi.responses import JSONResponse
 from app.core.config import (
     RATE_LIMIT_ENABLED,
     RATE_LIMIT_READ_PER_MIN,
-    RATE_LIMIT_WRITE_PER_MIN,
     RATE_LIMIT_USER_READ_PER_MIN,
     RATE_LIMIT_USER_WRITE_PER_MIN,
+    RATE_LIMIT_WRITE_PER_MIN,
     TRUSTED_PROXY_IPS,
 )
-from app.db.redis_client import get_redis, redis_sync as redis_client
+from app.db.redis_client import get_redis
+from app.db.redis_client import redis_sync as redis_client
 
 logger = logging.getLogger(__name__)
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

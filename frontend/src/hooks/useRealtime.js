@@ -34,6 +34,13 @@ const MAX_BACKOFF_MS = 30_000;
 
 export function useRealtime({ onAlert } = {}) {
   const token = useAuthStore((s) => s.token);
+  // La connexion suit l'ÉTAT de session (connecté ou non), pas la valeur du
+  // jeton : il est renouvelé toutes les ~28 minutes, et en dépendre fermait
+  // puis rouvrait la socket à chaque renouvellement — avec, à chaque fois,
+  // une fenêtre où une alerte poussée pouvait se perdre. Le jeton courant
+  // est lu dans une ref au moment où il sert : la première trame.
+  const authenticated = Boolean(token);
+  const tokenRef = useRef(token);
   const queryClient = useQueryClient();
 
   const [status, setStatus] = useState("connecting"); // connecting|live|offline
@@ -46,7 +53,10 @@ export function useRealtime({ onAlert } = {}) {
   const watchdogRef = useRef(null);
   const reconnectRef = useRef(null);
   const onAlertRef = useRef(onAlert);
-  onAlertRef.current = onAlert;
+  useEffect(() => {
+    tokenRef.current = token;
+    onAlertRef.current = onAlert;
+  });
 
   const clearTimers = useCallback(() => {
     if (watchdogRef.current) clearTimeout(watchdogRef.current);
@@ -56,10 +66,9 @@ export function useRealtime({ onAlert } = {}) {
   }, []);
 
   useEffect(() => {
-    if (!token) {
-      setStatus("offline");
-      return undefined;
-    }
+    // Hors session, l'état « hors ligne » est déduit au rendu (voir le
+    // retour du hook) : aucun setState synchrone ici.
+    if (!authenticated) return undefined;
 
     let disposed = false;
 
@@ -90,7 +99,7 @@ export function useRealtime({ onAlert } = {}) {
       };
 
       socket.onopen = () => {
-        socket.send(JSON.stringify({ type: "auth", token }));
+        socket.send(JSON.stringify({ type: "auth", token: tokenRef.current }));
         // Ni « live » ni remise à zéro du délai ici : seule une réponse du
         // serveur prouve que l'authentification a réussi. Sinon, un refus
         // relançait une connexion par seconde, indéfiniment (A07).
@@ -110,11 +119,18 @@ export function useRealtime({ onAlert } = {}) {
 
         if (payload.type === "auth_error") {
           setStatus("offline");
-          // Jeton refusé : un nouveau jeton relance la connexion (dépendance
-          // `token` de l'effet). Au plus un essai par minute.
+          // Jeton refusé : on en demande un neuf (au plus un essai par
+          // minute) et on ferme. La reconnexion suit le repli exponentiel
+          // de onclose — le délai n'a pas été remis à zéro — et lira le
+          // nouveau jeton dans tokenRef.
           if (Date.now() - refreshedRef.current > 60_000) {
             refreshedRef.current = Date.now();
             useAuthStore.getState().refresh().catch(() => {});
+          }
+          try {
+            socket.close();
+          } catch {
+            /* déjà fermée */
           }
           return;
         }
@@ -161,8 +177,9 @@ export function useRealtime({ onAlert } = {}) {
       const socket = socketRef.current;
       socketRef.current = null;
       if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
+      setStatus("offline");
     };
-  }, [token, queryClient, clearTimers]);
+  }, [authenticated, queryClient, clearTimers]);
 
-  return { status, events, lastMessageAt };
+  return { status: authenticated ? status : "offline", events, lastMessageAt };
 }

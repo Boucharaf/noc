@@ -113,10 +113,10 @@ export default function ForgotPasswordPage() {
           <p style={{ margin: "10px 0 0" }}>
             <strong>Support NOC</strong>
             {support.email && (
-              <> · <a href={`mailto:${support.email}`} style={{ color: "#006fa8" }}>{support.email}</a></>
+              <> : <a href={`mailto:${support.email}`} style={{ color: "#006fa8" }}>{support.email}</a></>
             )}
             {support.phone && (
-              <> · <a href={`tel:${support.phone.replace(/\s/g, "")}`} style={{ color: "#006fa8" }}>{support.phone}</a></>
+              <>{support.email ? ", " : " : "}<a href={`tel:${support.phone.replace(/\s/g, "")}`} style={{ color: "#006fa8" }}>{support.phone}</a></>
             )}
             {support.hours && <span style={{ display: "block" }}>{support.hours}</span>}
           </p>

@@ -47,18 +47,11 @@ const GAUGES = {
   },
 };
 
-/** Variation entre le premier et le dernier point d'une série. */
-function trendDelta(series) {
-  const values = (series ?? []).filter((value) => value !== null && value !== undefined);
-  if (values.length < 2) return "évolution non disponible";
-  const change = Math.round(values[values.length - 1] - values[0]);
-  if (change === 0) return "= stable";
-  return change > 0 ? `▲ +${num(change)}` : `▼ ${num(change)}`;
-}
-
 // `hideDown` : sans la tuile « Équipements hors service », quand l'écran la montre déjà
 // (rangée de KPI et liste des équipements hors service de la console).
-export default function NetworkVitals({ data, expectedNodes, compact = false, query, hideDown = false }) {
+// `hideFleet` : sans la tuile « Parc en service », quand l'écran affiche déjà
+// la disponibilité du parc (bande d'indicateurs de la Console).
+export default function NetworkVitals({ data, expectedNodes, compact = false, query, hideDown = false, hideFleet = false }) {
   // INC-34 : la tendance « HS » suit la période globale — historique court
   // jusqu'à 24 h, bilans journaliers au-delà.
   const hours = useWindowStore((s) => s.hours);
@@ -66,12 +59,16 @@ export default function NetworkVitals({ data, expectedNodes, compact = false, qu
   const daily = useKpiTrend(windowDays(hours));
   const downSeries =
     hours > 24 ? (daily.data ?? []).map((row) => row.down) : live.data?.nodesDown;
-  const downDelta = trendDelta(downSeries);
 
   // Avant la première réponse, « 0 / 9 mesures, toutes non collectées »
   // serait faux : on réserve la place avec des tuiles en chargement (INC-36).
   if (query?.isLoading) {
-    return ["Parc en service", "Perte paquets", "Équip. supervisés", "Équipements hors service"].map((label) => (
+    return [
+      !hideFleet && "Parc en service",
+      "Perte paquets",
+      "Équip. supervisés",
+      !hideDown && "Équipements hors service",
+    ].filter(Boolean).map((label) => (
       <Stat key={label} label={label} loading compact={compact} />
     ));
   }
@@ -95,7 +92,7 @@ export default function NetworkVitals({ data, expectedNodes, compact = false, qu
           ? "var(--sev-medium)"
           : "var(--sev-critical)";
 
-  const tiles = [
+  const allTiles = [
     {
       key: "availability_pct",
       label: "Parc en service",
@@ -177,6 +174,7 @@ export default function NetworkVitals({ data, expectedNodes, compact = false, qu
       target: null,
     },
   ];
+  const tiles = hideFleet ? allTiles.filter((tile) => tile.key !== "availability_pct") : allTiles;
 
   // Seules les mesures COLLECTÉES ont une tuile ; les autres sont nommées dans
   // une tuile unique. Sept cases « — » côte à côte occupaient une rangée
@@ -243,7 +241,7 @@ export default function NetworkVitals({ data, expectedNodes, compact = false, qu
         hint={
           expectedNodes
             ? `sur ${num(expectedNodes)} au parc${
-                data?.nodes_unsupervised ? ` · ${num(data.nodes_unsupervised)} non supervisé${pluralS(data.nodes_unsupervised)}` : ""
+                data?.nodes_unsupervised ? `, ${num(data.nodes_unsupervised)} non supervisé${pluralS(data.nodes_unsupervised)}` : ""
               }`
             : "aucune référence de parc"
         }
@@ -257,8 +255,9 @@ export default function NetworkVitals({ data, expectedNodes, compact = false, qu
         value={num(data?.nodes_down)}
         color={data?.nodes_down ? "var(--state-down)" : "var(--state-up)"}
         compact={compact}
-        // INC-26 : la variation est écrite en clair (« = » ou « ▲ +2 »).
-        hint={`${downDelta} sur ${windowLabel(hours)}`}
+        // INC-26 : la tuile écrit la variation de la courbe en clair
+        // (« = stable » ou « ↗ +2 ») ; ici, seulement sa fenêtre.
+        hint={downSeries?.length >= 2 ? `sur ${windowLabel(hours)}` : "évolution non disponible"}
         spark={downSeries}
         invertDelta
       />}

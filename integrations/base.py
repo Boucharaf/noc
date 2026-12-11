@@ -288,6 +288,17 @@ class SourceClient(abc.ABC):
         """
         return []
 
+    async def fetch_site_contacts(self) -> list[dict]:
+        """Contacts d'intervention rattachés à un lieu (fiche site, AM-15) :
+
+            {key, location, name, function, organisation, email, phone, mobile}
+
+        `location` est le nom du lieu tel que l'outil le donne à ses
+        équipements ; le collecteur en déduit les équipements du site
+        (`node_keys`). Vide par défaut : seul l'ITSM porte ces contacts.
+        """
+        return []
+
     async def fetch_fleet_latest(self) -> dict[str, dict[str, float]]:
         """Dernière valeur de chaque mesure, pour TOUS les équipements de
         l'outil, en un appel groupé : `{ref: {type de métrique: valeur}}`.

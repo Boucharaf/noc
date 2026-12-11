@@ -35,7 +35,7 @@ const GLOSSARY = [
   ["À revoir", "Alerte active depuis plus de 30 jours sans acquittement : équipement retiré ou alerte oubliée."],
   ["Gravité d'une alerte", "Affichée telle que l'outil la classe (« Désastre », « Majeure »…) ; la couleur suit l'échelle commune."],
   ["Mini-courbe", "Évolution sur la période choisie dans la barre de filtres."],
-  ["Pastille « Balé · 30 j »", "Périmètre et période appliqués au bloc ; « instantané » = l'état à cet instant."],
+  ["Mention « instantané » ou « cet équipement »", "Le bloc ne suit pas la période ou le périmètre de la barre de filtres : « instantané » montre l'état à cet instant."],
   ["Repère sur une jauge", "L'objectif à atteindre (ou à ne pas dépasser)."],
 ];
 
@@ -47,7 +47,7 @@ export default function LegendModal({ open, onClose }) {
     <Modal open={open} onClose={onClose} title="Légende du NOC" subtitle="couleurs, états et vocabulaire" width={720}>
       <div className="grid gap-4 sm:grid-cols-2">
         <section>
-          <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] mb-1.5" style={{ color: "var(--ink-3)" }}>
+          <h3 className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--ink-3)" }}>
             Couleurs
           </h3>
           <ul className="space-y-1.5">
@@ -59,7 +59,7 @@ export default function LegendModal({ open, onClose }) {
             ))}
           </ul>
 
-          <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] mt-3 mb-1.5" style={{ color: "var(--ink-3)" }}>
+          <h3 className="text-[12px] font-semibold mt-3 mb-1.5" style={{ color: "var(--ink-3)" }}>
             États des équipements
           </h3>
           <ul className="space-y-1 text-[12px]">
@@ -73,7 +73,7 @@ export default function LegendModal({ open, onClose }) {
             ))}
           </ul>
 
-          <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] mt-3 mb-1.5" style={{ color: "var(--ink-3)" }}>
+          <h3 className="text-[12px] font-semibold mt-3 mb-1.5" style={{ color: "var(--ink-3)" }}>
             Gravité (incidents et alertes)
           </h3>
           <div className="flex flex-wrap gap-1.5 text-[12px]">
@@ -84,7 +84,7 @@ export default function LegendModal({ open, onClose }) {
         </section>
 
         <section>
-          <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] mb-1.5" style={{ color: "var(--ink-3)" }}>
+          <h3 className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--ink-3)" }}>
             Vocabulaire
           </h3>
           <dl className="space-y-1.5 text-[12px]">
@@ -103,7 +103,7 @@ export default function LegendModal({ open, onClose }) {
       </div>
 
       <section className="mt-4">
-        <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] mb-1.5" style={{ color: "var(--ink-3)" }}>
+        <h3 className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--ink-3)" }}>
           Termes techniques et indicateurs clés
         </h3>
         <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2 text-[12px]">

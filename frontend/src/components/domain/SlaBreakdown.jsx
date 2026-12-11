@@ -24,7 +24,7 @@ export default function SlaBreakdown({ query, groupBy, onSelect, maxHeight = 360
           <span className="font-medium">{row.name}</span>
           {groupBy === "node" && row.site && (
             <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-              {[row.site, row.province, row.region].filter(Boolean).join(" · ")}
+              {[row.site, row.province, row.region].filter(Boolean).join(", ")}
             </span>
           )}
         </span>

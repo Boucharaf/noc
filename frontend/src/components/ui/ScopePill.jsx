@@ -1,4 +1,4 @@
-import { fullScopeLabel, scopeLabel, useScopeStore } from "../../store/scope";
+import { useScopeStore } from "../../store/scope";
 import { windowLabel, useWindowStore } from "../../store/ui";
 
 /**
@@ -18,29 +18,36 @@ import { windowLabel, useWindowStore } from "../../store/ui";
  *                      barre (« cet équipement », « tout le réseau »).
  */
 export default function ScopePill({ period = "live", territorial = false, place: fixedPlace }) {
-  const scope = useScopeStore();
+  const organisation = useScopeStore((s) => s.organisation);
+  const nodeType = useScopeStore((s) => s.nodeType);
   const hours = useWindowStore((s) => s.hours);
-  const attributes = Boolean(scope.organisation || scope.nodeType);
-  const place = fixedPlace ?? (territorial ? scopeLabel(scope) : fullScopeLabel(scope));
-  const when =
-    period === "window" ? windowLabel(hours) : period === "live" ? "instantané" : period;
-  const ignored = !fixedPlace && territorial && attributes;
+  const ignored = !fixedPlace && territorial && Boolean(organisation || nodeType);
+
+  // Le périmètre et la période de la barre sont affichés UNE fois, en haut
+  // de l'écran. Le bloc ne parle que de ce qui s'en écarte : un autre objet
+  // (« cet équipement »), une autre période (« instantané », un mois), ou
+  // des filtres qu'il ne sait pas appliquer. Répéter « Tout le réseau · 30 j »
+  // dans chaque en-tête noyait justement ces écarts.
+  const parts = [];
+  if (fixedPlace) parts.push(fixedPlace);
+  if (period === "live") parts.push("instantané");
+  else if (period === "window") {
+    if (fixedPlace) parts.push(windowLabel(hours));
+  } else parts.push(period);
+  if (ignored) parts.push("sans les filtres organisation et type");
+  if (!parts.length) return null;
 
   return (
     <span
-      className="inline-flex items-center gap-1 text-[12px] px-1.5 py-px rounded-[3px] whitespace-nowrap"
-      style={{
-        color: ignored ? "var(--sev-medium)" : "var(--ink-3)",
-        background: "color-mix(in srgb, var(--ink-3) 10%, transparent)",
-      }}
+      className="text-[12px] whitespace-nowrap"
+      style={{ color: ignored ? "var(--sev-medium)" : "var(--ink-3)" }}
       title={
         ignored
           ? "Ce bloc est calculé par localité : les filtres Organisation et Type ne s'y appliquent pas."
-          : "Périmètre et période appliqués à ce bloc"
+          : "Ce bloc ne suit pas la période ou le périmètre de la barre de filtres"
       }
     >
-      {place} · {when}
-      {ignored && " · org./type non appliqués"}
+      {parts.join(", ")}
     </span>
   );
 }

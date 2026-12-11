@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { BellRing, Home, Menu, Router, X } from "lucide-react";
 
@@ -9,10 +9,15 @@ import TopBar from "./TopBar";
 import { PERMISSIONS, hasPermission, homeRoute } from "../../lib/permissions";
 import { useAuthStore } from "../../store/auth";
 import { rememberScope } from "../../store/scope";
-import { useInterop } from "../../hooks/queries";
-import MonthView from "../../pages/MonthView";
+import { useSourceHealth } from "../../hooks/queries";
 import { MONTH_ROUTES, usePeriodStore } from "../../store/ui";
 import { useRealtime } from "../../hooks/useRealtime";
+import { LoadingState } from "../ui/States";
+
+// Chargé à la demande, comme les pages : MonthView trace des courbes, et
+// l'importer ici embarquait Chart.js dans le bundle d'entrée, téléchargé par
+// tous les profils, y compris l'agent terrain sur téléphone.
+const MonthView = lazy(() => import("../../pages/MonthView"));
 
 /**
  * Coque de l'application.
@@ -57,16 +62,21 @@ export default function AppShell() {
   const pastMonth = !liveMonth && MONTH_ROUTES.includes(location.pathname);
   // Tiroir de navigation (téléphone) : fermé à chaque changement d'écran et
   // par Échap.
-  const [menuOpen, setMenuOpen] = useState(false);
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  // Le tiroir retient l'écran sur lequel il a été ouvert : changer d'écran
+  // le ferme sans effet ni second rendu.
+  const [menuPath, setMenuPath] = useState(null);
+  const menuOpen = menuPath === location.pathname;
+  const setMenuOpen = (open) => setMenuPath(open ? location.pathname : null);
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const onKey = (event) => event.key === "Escape" && setMenuOpen(false);
+    const onKey = (event) => event.key === "Escape" && setMenuPath(null);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
   const canSeeInterop = hasPermission(role, PERMISSIONS.VIEW_INTEROP);
-  const interop = useInterop({ enabled: canSeeInterop });
+  // Seuls les compteurs d'outils sont lus ici : useSourceHealth, et non
+  // useInterop qui charge en plus l'inventaire et toutes les alertes.
+  const interop = useSourceHealth({ enabled: canSeeInterop });
 
   // Signal sonore d'alerte critique : volontairement produit par
   // l'AudioContext du navigateur plutôt que par un fichier audio. Un .mp3
@@ -135,7 +145,13 @@ export default function AppShell() {
                 restent debout. C'est la différence entre « un écran est
                 en panne » et « le NOC n'a plus d'interface ». */}
             <ErrorBoundary resetKey={location.pathname}>
-              {pastMonth ? <MonthView /> : <Outlet />}
+              {pastMonth ? (
+                <Suspense fallback={<LoadingState />}>
+                  <MonthView />
+                </Suspense>
+              ) : (
+                <Outlet />
+              )}
             </ErrorBoundary>
           </main>
         </div>
@@ -148,7 +164,7 @@ export default function AppShell() {
               className="flex items-center justify-between px-3 border-b shrink-0"
               style={{ height: "var(--topbar-h)", borderColor: "var(--rail-border)" }}
             >
-              <span className="text-[12px] font-semibold uppercase tracking-[0.07em]" style={{ color: "var(--rail-ink-2)" }}>
+              <span className="text-[12px] font-semibold" style={{ color: "var(--rail-ink-2)" }}>
                 Menu
               </span>
               <button

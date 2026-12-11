@@ -5,7 +5,7 @@ import ipaddress
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import timezone
+from datetime import UTC
 
 from integrations.formulas import measure_interval_s
 from integrations.models import Alert, Node
@@ -315,7 +315,7 @@ def _last_measured(members: list[Node]) -> str | None:
         if node.tool != "itop"
         and (node.measured_at or node.state in ("up", "down", "degraded", "maintenance"))
     ]
-    return max(stamps).astimezone(timezone.utc).isoformat() if stamps else None
+    return max(stamps).astimezone(UTC).isoformat() if stamps else None
 
 
 # Un équipement qui répond mais porte une alerte au moins moyenne ne respecte

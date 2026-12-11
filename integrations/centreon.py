@@ -24,7 +24,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .base import SourceClient, ToolUnavailable
 from .formulas import confirmed_state
@@ -336,7 +336,7 @@ class CentreonClient(SourceClient):
         return records
 
     async def _timeline(self, host_id, since: datetime) -> list[tuple[datetime, int]]:
-        search = json.dumps({"date": {"$gt": since.astimezone(timezone.utc).isoformat()}})
+        search = json.dumps({"date": {"$gt": since.astimezone(UTC).isoformat()}})
         events: list[tuple[datetime, int]] = []
         page, filtered = 1, True
         while page <= 200:
@@ -380,7 +380,7 @@ class CentreonClient(SourceClient):
         """
         resource_type, separator, resource_id = str(node_ref).partition("-")
         if not separator and resource_id.isdigit():
-            resource_type, resource_id = "host", resource_id
+            resource_type = "host"
         if not resource_id.isdigit() or resource_type not in ("host", "service"):
             return []
 
@@ -394,8 +394,8 @@ class CentreonClient(SourceClient):
         )
 
         window = {
-            "start": start.astimezone(timezone.utc).isoformat(),
-            "end": end.astimezone(timezone.utc).isoformat(),
+            "start": start.astimezone(UTC).isoformat(),
+            "end": end.astimezone(UTC).isoformat(),
         }
         scale = _SCALE.get(metric_type, 1.0)
         series: list[list[tuple[datetime, float]]] = []
@@ -436,7 +436,7 @@ class CentreonClient(SourceClient):
                         f"({len(times)} horodatages, {len(values)} valeurs)",
                     )
                 points: list[tuple[datetime, float]] = []
-                for at_raw, value in zip(times, values):
+                for at_raw, value in zip(times, values, strict=True):
                     at = iso_to_dt(at_raw)
                     if at is None:
                         raise ToolUnavailable(
@@ -469,9 +469,9 @@ def _last_check(raw) -> datetime | None:
         return iso_to_dt(text)
     # Mois et années : seule compte la certitude que la mesure est ancienne.
     if re.search(r"\d\s*(mo|y)", text, re.IGNORECASE):
-        return datetime.now(timezone.utc) - timedelta(days=30)
+        return datetime.now(UTC) - timedelta(days=30)
     seconds = sum(int(n) * _UNIT_S[u.lower()] for n, u in _DURATION.findall(text))
-    return datetime.now(timezone.utc) - timedelta(seconds=seconds)
+    return datetime.now(UTC) - timedelta(seconds=seconds)
 
 
 def _host_state(status_code, in_maintenance: bool, resource_type: str = "host") -> str:

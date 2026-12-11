@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import Panel from "../components/ui/Panel";
+import DataQuality from "../components/domain/DataQuality";
 import Stat, { Meter } from "../components/ui/Stat";
-import { Donut, LineChart } from "../components/charts";
+import { LineChart } from "../components/charts";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary } from "../components/ui/States";
 import HelpTip from "../components/ui/HelpTip";
@@ -62,7 +63,7 @@ export default function IntegrationsPage() {
   );
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Collecte et interopérabilité"
       />
@@ -116,7 +117,7 @@ export default function IntegrationsPage() {
         />
       </div>
 
-      <Panel title="Disponibilité des outils" subtitle="30 derniers jours · temps observé">
+      <Panel title="Disponibilité des outils" subtitle="30 derniers jours, temps observé">
         <QueryBoundary
           query={toolsHistory}
           empty={(data) => !data?.tools?.length}
@@ -145,7 +146,7 @@ export default function IntegrationsPage() {
                     <td className="text-right num">{num(tool.interruptions)}</td>
                     <td className="pl-4" title={last?.error ?? undefined}>
                       {last
-                        ? `${dateTime(last.started_at)} · ${last.ended_at ? `${num(Math.round(last.minutes))} min` : "en cours"}${last.state === "partial" ? " · partielle" : ""}`
+                        ? `${dateTime(last.started_at)}, ${last.ended_at ? `${num(Math.round(last.minutes))} min` : "en cours"}${last.state === "partial" ? ", partielle" : ""}`
                         : "Aucune interruption"}
                     </td>
                   </tr>
@@ -288,7 +289,11 @@ export default function IntegrationsPage() {
         </QueryBoundary>
       </Panel>
 
-      <div className="grid grid-cols-12 gap-2.5">
+      {/* Hygiène de la CMDB (nommage, sites, inventaire) : déplacée de la
+          salle de supervision, où elle ne se traite pas en direct. */}
+      <DataQuality />
+
+      <div className="grid grid-cols-12 gap-3">
         <div className="col-span-12 lg:col-span-6">
           <Panel
             title="Vus par un seul outil"
@@ -303,12 +308,12 @@ export default function IntegrationsPage() {
             >
               {(data) => (
                 <>
-                  <p className="px-3 pt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
+                  <p className="px-(--card-pad-x) pt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
                     {num(data.single_source_total ?? data.single_source_nodes.length)} équipement{pluralS(data.single_source_total ?? data.single_source_nodes.length)}
                     {data.single_source_total > data.single_source_nodes.length &&
                       ` — les ${data.single_source_nodes.length} premiers`}
                   </p>
-                  <ul className="max-h-64 overflow-auto px-3 py-2 space-y-1 text-[12px]">
+                  <ul className="max-h-64 overflow-auto px-(--card-pad-x) py-2 space-y-1 text-[12px]">
                     {data.single_source_nodes.map((item) => (
                       <li key={item.id ?? item.name} className="flex items-center gap-2">
                         {item.id ? (
@@ -345,12 +350,12 @@ export default function IntegrationsPage() {
             >
               {(data) => (
                 <>
-                  <p className="px-3 pt-2 text-[12px]" style={{ color: "var(--sev-medium)" }}>
+                  <p className="px-(--card-pad-x) pt-2 text-[12px]" style={{ color: "var(--sev-medium)" }}>
                     {num(data.orphan_alerts)} alerte{pluralS(data.orphan_alerts)} ou ticket{pluralS(data.orphan_alerts)} non rattaché{pluralS(data.orphan_alerts)}
                     {data.orphan_samples?.length < data.orphan_alerts &&
                       ` — les ${data.orphan_samples.length} premiers`}
                   </p>
-                  <ul className="max-h-64 overflow-auto px-3 py-2 space-y-1.5 text-[12px]">
+                  <ul className="max-h-64 overflow-auto px-(--card-pad-x) py-2 space-y-1.5 text-[12px]">
                     {(data.orphan_samples ?? []).map((alert) => (
                       <li key={alert.key}>
                         <span className="font-medium">{toolLabel(alert.tool)}</span>
@@ -368,46 +373,35 @@ export default function IntegrationsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-12 gap-2.5 items-stretch">
+      <div className="grid grid-cols-12 gap-3 items-stretch">
         <div className="col-span-12 lg:col-span-4 flex min-w-0">
-          <Panel title="Couverture de supervision" className="w-full" bodyClassName="flex flex-col justify-center">
+          <Panel title="Couverture de supervision" className="w-full" bodyClassName="flex flex-col">
             <QueryBoundary query={coverage} compact empty={(d) => !d}>
               {(data) => (
                 <>
-                  <div className="flex items-center gap-3">
-                    <Donut
-                      size={110}
-                      thickness={12}
-                      segments={[
-                        {
-                          key: "monitored",
-                          label: "Supervisés",
-                          value: data.monitored_assets,
-                          color: "var(--state-up)",
-                        },
-                        {
-                          key: "unmonitored",
-                          label: "Non supervisés",
-                          value: data.unmonitored_assets,
-                          color: "var(--sev-high)",
-                        },
-                      ]}
-                      centerValue={pct(data.coverage_pct, 0)}
-                      centerLabel="couvert"
-                    />
-                    <div className="flex-1 text-[12px] space-y-1">
+                  {/* Un ratio face à sa limite : une jauge, pas un anneau à
+                      deux tranches. Piste d'un cran plus clair que le
+                      remplissage, même teinte. */}
+                  <div className="mb-3">
+                    <p className="flex items-baseline gap-2 mb-1.5">
+                      <span className="stat-value" style={{ fontSize: 28 }}>{pct(data.coverage_pct, 0)}</span>
+                      <span className="text-[13px]" style={{ color: "var(--ink-3)" }}>du parc couvert</span>
+                    </p>
+                    <div role="img" aria-label={`Couverture : ${pct(data.coverage_pct, 0)}`}>
+                      <Meter
+                        value={data.coverage_pct}
+                        height={8}
+                        color="var(--series-1)"
+                        track="color-mix(in srgb, var(--series-1) 18%, var(--surface))"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[12px] space-y-1">
                       <Row label="Parc total" value={num(data.total_assets)} />
                       <Row label="En maintenance (hors taux)" value={num(data.maintenance_assets)} />
-                      <Row
-                        label="Supervisés"
-                        value={num(data.monitored_assets)}
-                        color="var(--state-up)"
-                      />
-                      <Row
-                        label="Non supervisés"
-                        value={num(data.unmonitored_assets)}
-                        color="var(--sev-high)"
-                      />
+                      <Row label="Supervisés" value={num(data.monitored_assets)} />
+                      <Row label="Non supervisés" value={num(data.unmonitored_assets)} />
                       <Row label="Arrêté au" value={dateTime(data.as_of)} />
                       <Row label="Source" value={data.source} />
                     </div>
@@ -451,8 +445,7 @@ export default function IntegrationsPage() {
                   {
                     label: "Supervisés",
                     data: trendPoints.map((point) => point.monitored_assets),
-                    color: "var(--state-up)",
-                    fill: true,
+                    color: "var(--series-1)",
                   },
                 ]}
               />

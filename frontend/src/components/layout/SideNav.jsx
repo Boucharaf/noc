@@ -25,13 +25,17 @@ import { fullScopeLabel, useScopeStore } from "../../store/scope";
 /**
  * Navigation latérale.
  *
- * Organisée par MOMENT D'USAGE et non par entité technique :
- * « Temps réel » (ce qui se passe maintenant), « Analyse » (ce qui s'est
- * passé), « Exploitation » (ce qui est planifié), « Administration ».
- * Un exploitant qui prend son poste va d'abord au premier groupe ; un
- * directeur qui prépare un comité va directement au deuxième. Ranger par
- * table (« Incidents », « Nœuds », « Métriques ») obligerait les deux à
- * traverser tout le menu.
+ * Quatre sections nommées par ce qu'on y FAIT, pas par la source des
+ * données :
+ *   « Surveiller » : l'état du réseau maintenant (accueil, carte, alertes
+ *                    des outils, équipements) ;
+ *   « Suivre »     : les tickets et travaux tenus dans iTop (incidents,
+ *                    interventions, maintenances), en lecture ;
+ *   « Analyser »   : ce qui s'est passé (performance, SLA, rapports) ;
+ *   « Administrer »: la collecte, les comptes et le journal.
+ * « Mon compte » vient à part, sans titre : tout le monde y a accès, et un
+ * agent terrain ne doit pas voir une section « Administrer » pour une
+ * seule entrée personnelle.
  *
  * Les compteurs affichés à droite de certaines entrées ne sont pas
  * décoratifs : ils évitent d'ouvrir un écran pour découvrir qu'il est
@@ -40,24 +44,12 @@ import { fullScopeLabel, useScopeStore } from "../../store/scope";
 
 const SECTIONS = [
   {
-    title: "Temps réel",
+    title: "Surveiller",
     items: [
       { to: "__home__", label: "Tableau de bord", icon: LayoutDashboard },
-      {
-        to: "/territoire",
-        label: "Territoire",
-        icon: MapPinned,
-        permission: PERMISSIONS.VIEW_MAP,
-      },
-      // Incidents = tickets iTop ; alertes = signaux des outils de
-      // supervision. Deux files distinctes, deux entrées distinctes.
-      {
-        to: "/incidents",
-        label: "Incidents iTop",
-        icon: Radio,
-        permission: PERMISSIONS.VIEW_INCIDENTS,
-        badge: "openIncidents",
-      },
+      { to: "/territoire", label: "Territoire", icon: MapPinned, permission: PERMISSIONS.VIEW_MAP },
+      // Alertes = signaux des outils de supervision ; incidents = tickets
+      // iTop (section « Suivre »). Deux files distinctes.
       {
         to: "/alertes",
         label: "Alertes outils",
@@ -75,7 +67,26 @@ const SECTIONS = [
     ],
   },
   {
-    title: "Analyse",
+    title: "Suivre",
+    items: [
+      {
+        to: "/incidents",
+        label: "Incidents iTop",
+        icon: Radio,
+        permission: PERMISSIONS.VIEW_INCIDENTS,
+        badge: "openIncidents",
+      },
+      { to: "/interventions", label: "Interventions", icon: Truck, permission: PERMISSIONS.VIEW_INTERVENTIONS },
+      {
+        to: "/maintenances",
+        label: "Maintenances",
+        icon: CalendarClock,
+        permission: PERMISSIONS.VIEW_MAINTENANCE,
+      },
+    ],
+  },
+  {
+    title: "Analyser",
     items: [
       { to: "/performance", label: "Performance réseau", icon: Activity, permission: PERMISSIONS.VIEW_METRICS },
       { to: "/sla", label: "SLA & disponibilité", icon: Gauge, permission: PERMISSIONS.VIEW_SLA },
@@ -83,15 +94,8 @@ const SECTIONS = [
     ],
   },
   {
-    title: "Exploitation",
+    title: "Administrer",
     items: [
-      {
-        to: "/maintenances",
-        label: "Maintenances",
-        icon: CalendarClock,
-        permission: PERMISSIONS.VIEW_MAINTENANCE,
-      },
-      { to: "/interventions", label: "Interventions", icon: Truck, permission: PERMISSIONS.VIEW_INTERVENTIONS },
       {
         to: "/integrations",
         label: "Collecte ETL",
@@ -99,11 +103,6 @@ const SECTIONS = [
         permission: PERMISSIONS.VIEW_INTEROP,
         badge: "toolsDown",
       },
-    ],
-  },
-  {
-    title: "Administration",
-    items: [
       {
         to: "/utilisateurs",
         label: "Utilisateurs",
@@ -116,8 +115,11 @@ const SECTIONS = [
         icon: ScrollText,
         permission: PERMISSIONS.VIEW_AUDIT,
       },
-      { to: "/compte", label: "Mon compte", icon: UserCog },
     ],
+  },
+  {
+    title: null,
+    items: [{ to: "/compte", label: "Mon compte", icon: UserCog }],
   },
 ];
 
@@ -143,7 +145,7 @@ function NavBadge({ value, scoped, scopeName, label, hot }) {
       style={hot ? { background: "var(--state-down)" } : undefined}
       title={
         isScoped
-          ? `${label} — ${scopeName} : ${scoped} · Tout le réseau : ${value ?? 0}`
+          ? `${label} — ${scopeName} : ${scoped}, Tout le réseau : ${value ?? 0}`
           : `${label} — tout le réseau : ${value}`
       }
     >
@@ -176,12 +178,12 @@ function Brand({ collapsed, to, onNavigate }) {
       to={to}
       onClick={onNavigate}
       className={`brand-card ${collapsed ? "collapsed" : ""}`}
-      title="ANPTIC · NOC Supervision — accueil"
+      title="Retour à l'accueil"
     >
       <img src="/images.png" alt="ANPTIC" />
       {!collapsed && (
         <span className="min-w-0">
-          <b>NOC · Supervision</b>
+          <b>Supervision NOC</b>
           <small>Le label du numérique</small>
         </span>
       )}
@@ -211,7 +213,7 @@ export default function SideNav({
   );
   const scopeName = [fullScopeLabel(scope), scope.search?.trim() && `« ${scope.search.trim()} »`]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   const { data: overview } = useOverview({ global: true });
   const { data: local } = useOverview();
   const inScope = (pick) => (scopedView && local ? pick(local) ?? 0 : undefined);
@@ -265,9 +267,9 @@ export default function SideNav({
         if (items.length === 0) return null;
 
         return (
-          <div key={section.title}>
-            {!collapsed && <div className="nav-section">{section.title}</div>}
-            {collapsed && (
+          <div key={section.title ?? "compte"}>
+            {!collapsed && section.title && <div className="nav-section">{section.title}</div>}
+            {(collapsed || !section.title) && (
               <div className="mx-2 my-2.5 border-t" style={{ borderColor: "var(--rail-border)" }} />
             )}
             <div className="space-y-1">

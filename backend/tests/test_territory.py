@@ -1,14 +1,15 @@
 """Territoire (région > province > site > nœud), incidents iTop et leurs SLA."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from app.services import geo_service, incident_service, live_service, sla_service
 from collector.merge import merge_nodes
 from integrations.models import Node
 from integrations.normalize import locality_from_groups, locality_key, sql_to_dt
+
+from app.services import geo_service, incident_service, live_service, sla_service
 
 NODES = [
     {
@@ -123,9 +124,14 @@ def _patch_snapshot(monkeypatch, nodes=NODES, records=RECORDS):
     monkeypatch.setattr(live_service, "snapshot_age_s", zero)
     monkeypatch.setattr(live_service, "is_stale", fresh)
 
+    async def no_contacts():
+        return []
+
+    monkeypatch.setattr(live_service, "get_site_contacts", no_contacts)
+
     # Collecte iTop à jour : les délais sont évaluables (INC-38).
     async def itop_stream(_tool, _stream):
-        return {"collected_at": datetime.now(timezone.utc).isoformat(), "stale": False}
+        return {"collected_at": datetime.now(UTC).isoformat(), "stale": False}
 
     async def no_changes(_start, _end):
         return None
@@ -218,7 +224,7 @@ def test_incident_list_excludes_tool_alerts(monkeypatch):
 
 def test_sla_state_counts_open_overdue_incident_as_breached():
     goals = {"critical": SimpleNamespace(tta_target_minutes=15, ttr_target_minutes=240)}
-    now = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 1, 12, tzinfo=UTC)
     opened = now - timedelta(hours=5)
     assert (
         incident_service._sla_state("critical", opened, None, None, goals, now)["ttr_status"]
@@ -244,7 +250,7 @@ def test_sla_state_counts_open_overdue_incident_as_breached():
 
 def test_sla_grouped_by_region(monkeypatch):
     _patch_snapshot(monkeypatch)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async def history(_start, _end):
         opened = (now - timedelta(hours=10)).isoformat()
@@ -281,10 +287,10 @@ def test_sla_grouped_by_region(monkeypatch):
 def test_itop_dates_are_read_in_itop_timezone():
     paris = ZoneInfo("Europe/Paris")
     assert sql_to_dt("2026-10-26 19:14:16", paris) == datetime(
-        2026, 10, 26, 18, 14, 16, tzinfo=timezone.utc
+        2026, 10, 26, 18, 14, 16, tzinfo=UTC
     )
     assert sql_to_dt("2026-10-26 19:14:16") == datetime(
-        2026, 10, 26, 19, 14, 16, tzinfo=timezone.utc
+        2026, 10, 26, 19, 14, 16, tzinfo=UTC
     )
 
 
@@ -305,7 +311,7 @@ def test_site_locality_is_inherited_only_when_unambiguous():
 
 
 def test_at_risk_keeps_open_incidents_near_or_past_their_target(monkeypatch):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     records = [
         {**RECORDS[2], "ref": "1", "since": (now - timedelta(hours=5)).isoformat()},
         {**RECORDS[2], "ref": "2", "since": (now - timedelta(minutes=200)).isoformat()},
@@ -327,7 +333,7 @@ def test_at_risk_keeps_open_incidents_near_or_past_their_target(monkeypatch):
 
 def test_incident_kpis_count_recurrence_causes_and_reopening(monkeypatch):
     _patch_snapshot(monkeypatch)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     opened = (now - timedelta(hours=10)).isoformat()
     resolved = (now - timedelta(hours=9)).isoformat()
 
@@ -375,7 +381,7 @@ def test_incident_kpis_count_recurrence_causes_and_reopening(monkeypatch):
 
 def test_incident_kpis_do_not_report_missing_cause_field_as_zero(monkeypatch):
     _patch_snapshot(monkeypatch)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async def history(_start, _end):
         return [
@@ -433,3 +439,38 @@ def test_site_sheet_lists_missing_facilities_without_inventing_them(monkeypatch)
     for item in facilities.values():
         assert item["value"] is None and item["available"] is False and item["missing"]
     assert sheet["region"] and sheet["kpis"]["nodes"] >= 1
+
+
+def test_site_sheet_shows_itop_contacts_of_its_equipment(monkeypatch):
+    """AM-15 : les contacts qu'iTop rattache au lieu des équipements du site."""
+    _patch_snapshot(monkeypatch)
+    contacts = [
+        {"name": "Awa Sawadogo", "function": "Technicienne", "phone": "+226 70 00 00 00",
+         "location": "DGI Ouaga", "node_keys": ["n1"]},
+        {"name": "Autre site", "location": "Mairie Bobo", "node_keys": ["n3"]},
+    ]
+
+    async def get_contacts():
+        return contacts
+
+    monkeypatch.setattr(live_service, "get_site_contacts", get_contacts)
+    sheet = asyncio.run(geo_service.site_detail(None, "Ouaga DGI"))
+    item = {f["key"]: f for f in sheet["facilities"]}["contacts"]
+    assert item["available"] is True and item["total"] == 1
+    assert [c["name"] for c in item["value"]] == ["Awa Sawadogo"]
+    assert item["value"][0]["phone"] == "+226 70 00 00 00"
+    # Les autres rubriques restent annoncées, jamais estimées.
+    missing = {f["key"] for f in sheet["facilities"] if not f["available"]}
+    assert missing == {"power", "temperature", "ptp"}
+
+
+def test_site_sheet_says_why_contacts_are_missing(monkeypatch):
+    _patch_snapshot(monkeypatch)
+
+    async def other_site_only():
+        return [{"name": "X", "location": "Mairie Bobo", "node_keys": ["n3"]}]
+
+    monkeypatch.setattr(live_service, "get_site_contacts", other_site_only)
+    sheet = asyncio.run(geo_service.site_detail(None, "Ouaga DGI"))
+    item = {f["key"]: f for f in sheet["facilities"]}["contacts"]
+    assert item["value"] is None and "rattachée à ce lieu" in item["missing"]

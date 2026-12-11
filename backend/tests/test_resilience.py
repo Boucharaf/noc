@@ -1,7 +1,7 @@
 """Résilience : notifications après une coupure, bilans journaliers qui
 survivent à un redémarrage et à une base indisponible, rafales d'alertes."""
 import asyncio
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from collector import rollup
 from collector.state import KEY_ALERT_SEEN, KEY_ALERT_SEEN_SINCE, SnapshotStore
@@ -56,7 +56,7 @@ class _Redis:
 
 def _alert(ref):
     return Alert(tool="zabbix", ref=ref, severity="critical", message="x",
-                 since=datetime(2026, 10, 29, tzinfo=timezone.utc))
+                 since=datetime(2026, 10, 29, tzinfo=UTC))
 
 
 def test_first_start_is_silent_but_an_empty_network_still_notifies():
@@ -118,8 +118,8 @@ def test_pending_days_wait_for_rollup_hour(monkeypatch):
     monkeypatch.setattr(rollup.config, "ROLLUP_HOUR", 1)
     for day in (date(2026, 10, 26), date(2026, 10, 28), date(2026, 10, 29)):
         rollup.observe(day, None, [_Node("up")], [])
-    before = datetime(2026, 10, 29, 0, 30, tzinfo=timezone.utc)
-    after = datetime(2026, 10, 29, 1, 5, tzinfo=timezone.utc)
+    before = datetime(2026, 10, 29, 0, 30, tzinfo=UTC)
+    after = datetime(2026, 10, 29, 1, 5, tzinfo=UTC)
     assert rollup.pending_days(before) == [date(2026, 10, 26)]
     assert rollup.pending_days(after) == [date(2026, 10, 26), date(2026, 10, 28)]
 
@@ -129,7 +129,7 @@ def test_failed_write_keeps_the_day_and_retries(monkeypatch):
     monkeypatch.setattr(rollup.config, "ROLLUP_HOUR", 1)
     day = date(2026, 10, 28)
     rollup.observe(day, None, [_Node("up")], [])
-    now = datetime(2026, 10, 29, 2, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 29, 2, 0, tzinfo=UTC)
     store = MemoryStore()
     written = []
 

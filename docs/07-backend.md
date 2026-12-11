@@ -98,7 +98,7 @@ paramètres (objectifs SLA), ses comptes et son journal d'audit.
 |---|---|---|
 | GET | `/maintenance` | Maintenances planifiées (changements iTop, maintenances Zabbix) — lecture seule ; filtres `scope`, `region`, `province`, `site`, `search` |
 | GET / PUT | `/sla/targets` | lecture : tous ; écriture : directeur, chef NOC |
-| GET | `/geo/options`, `/geo/breakdown`, `/geo/sites/{site}` | Découpage territorial, ventilation par niveau, fiche d'un site |
+| GET | `/geo/options`, `/geo/breakdown`, `/geo/sites/{site}` | Découpage territorial, ventilation par niveau, fiche d'un site (avec ses contacts d'intervention iTop) |
 | GET | `/incidents` | Tickets iTop ouverts du périmètre, avec leur SLA |
 | GET | `/incidents/history` | Tickets iTop de la période, clos ou non, paginés ; ⚠️ interroge iTop |
 | GET | `/incidents/{clé}` | Fiche d'incident : ticket, événement Zabbix d'origine, état de l'équipement chez chaque outil, alertes liées |

@@ -27,7 +27,7 @@ export default function SlaAtRisk({ limit = 8, className = "" }) {
         title="SLA en danger"
         subtitle={
           rows.length
-            ? `${num(breached)} hors délai · ${num(rows.length - breached)} à moins de 25 % du délai`
+            ? `${num(breached)} hors délai, ${num(rows.length - breached)} à moins de 25 % du délai`
             : "incidents iTop proches de leur objectif de résolution"
         }
         to="/incidents"
@@ -49,18 +49,18 @@ export default function SlaAtRisk({ limit = 8, className = "" }) {
                   <button
                     type="button"
                     onClick={() => setSelected(row.key)}
-                    className="w-full text-left flex items-center gap-2 px-2.5 py-1.5 hover:bg-[var(--surface-2)]"
+                    className="w-full text-left flex items-center gap-2 px-(--card-pad-x) py-1.5 hover:bg-[var(--surface-2)]"
                   >
                     <SeverityBadge severity={row.severity} short />
                     <span className="min-w-0 flex-1">
                       <span className="block text-[12px] font-medium truncate" title={row.title}>
-                        {row.ref ? `${row.ref} · ` : ""}
+                        {row.ref ? `${row.ref}, ` : ""}
                         {row.title}
                       </span>
                       <span className="block text-[12px] truncate" style={{ color: "var(--ink-3)" }}>
                         {row.node_name || "CI non rattaché"}
-                        {row.site ? ` · ${row.site}` : ""}
-                        {" · "}
+                        {row.site ? `, ${row.site}` : ""}
+                        {", "}
                         {row.agent || "non affecté"}
                       </span>
                     </span>
@@ -80,7 +80,7 @@ export default function SlaAtRisk({ limit = 8, className = "" }) {
                 </li>
               ))}
               {rows.length > limit && (
-                <li className="px-2.5 py-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
+                <li className="px-(--card-pad-x) py-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
                   et {num(rows.length - limit)} autre{pluralS(rows.length - limit)}
                 </li>
               )}

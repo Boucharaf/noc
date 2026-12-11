@@ -27,6 +27,7 @@ Pour **installer et lancer** la plateforme, voir le
 | 11 | [Données et indicateurs](11-donnees-et-indicateurs.md) | D'où vient chaque chiffre affiché, quand change-t-il, comment est-il calculé ? |
 | 12 | [Reprendre le projet](12-reprise-du-projet.md) | Une nouvelle équipe arrive : quoi récupérer, comment démarrer, quels pièges éviter ? |
 | 13 | [Mise en service des données](13-mise-en-service-des-donnees.md) | Le dump NetXMS arrive : toutes les commandes, dans l'ordre, et ce qu'on doit voir à chaque étape. |
+| 14 | [Formules des métriques et KPI](14-formules-des-metriques.md) | Comment les 29 KPI et les principales métriques affichées sont calculés ; lesquels sont disponibles ou non évaluables ? |
 
 Deux documents historiques restent à la racine et sont cités par les
 chapitres : [ARCHITECTURE.md](../ARCHITECTURE.md) (le raisonnement complet

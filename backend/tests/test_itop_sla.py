@@ -5,7 +5,7 @@ heures de couverture du contrat. Le calcul du NOC en temps continu
 (résolution - ouverture) comptait ce temps comme du retard.
 """
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from integrations.base import ToolUnavailable
@@ -13,7 +13,7 @@ from integrations.itop import ITopClient, itop_sla
 
 from app.services import incident_service as svc
 
-NOW = datetime(2026, 11, 20, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 GOALS = {"critical": SimpleNamespace(tta_target_minutes=15, ttr_target_minutes=240)}
 
 

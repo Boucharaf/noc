@@ -32,7 +32,7 @@ import logging
 import math
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .base import SourceClient, ToolUnavailable, _safe_error
 from .formulas import confirmed_state, freshness, measure_interval_s
@@ -486,7 +486,7 @@ class ZabbixClient(SourceClient):
         if not items:
             return []
 
-        use_trends = (datetime.now(timezone.utc) - start) > _TREND_THRESHOLD
+        use_trends = (datetime.now(UTC) - start) > _TREND_THRESHOLD
         method = "trend.get" if use_trends else "history.get"
         start_ts, end_ts = int(start.timestamp()), int(end.timestamp())
         series: list[list[tuple[datetime, float]]] = []
@@ -794,7 +794,7 @@ def _problem_details(problem: dict, acknowledges: list[dict]) -> dict:
             "message": message,
         })
     if actions:
-        oldest = datetime.min.replace(tzinfo=timezone.utc)
+        oldest = datetime.min.replace(tzinfo=UTC)
         details["actions"] = sorted(actions, key=lambda a: a["at"] or oldest)
     return details
 

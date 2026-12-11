@@ -48,9 +48,10 @@ import argparse
 import asyncio
 import logging
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 from integrations.formulas import availability_pct, responding
+
 from . import config
 from .downtime import enabled_sources
 
@@ -457,7 +458,7 @@ def daily_rows(day: date, states: list[dict], alerts: list[dict], now: datetime)
     n'y entrent pas (AM-29). « Disponible » = l'équipement RÉPOND (KPI-01) :
     en service ou dégradé.
     """
-    lo = datetime.combine(day, time.min, tzinfo=timezone.utc)
+    lo = datetime.combine(day, time.min, tzinfo=UTC)
     hi = lo + timedelta(days=1)
     totals: dict = defaultdict(lambda: defaultdict(float))
     # Temps observé par sujet : le plus long d'un lieu est le temps pendant
@@ -494,7 +495,7 @@ def daily_rows(day: date, states: list[dict], alerts: list[dict], now: datetime)
         rows.append({
             "day": day,
             "site": place,
-            "samples": int(round(covered / INTERVAL.total_seconds())),
+            "samples": round(covered / INTERVAL.total_seconds()),
             "avg_nodes": round(bucket["observed"] / covered, 2),
             "avg_up": round(bucket["up"] / covered, 2),
             "avg_down": round(bucket["down"] / covered, 2),
@@ -519,43 +520,42 @@ async def rebuild_days(days: list[date], overwrite: bool = False) -> dict[date, 
 
     from .rollup import write_rows
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     written: dict[date, int] = {}
     async with await psycopg.AsyncConnection.connect(
         config.DATABASE_URL, row_factory=dict_row, connect_timeout=10
-    ) as conn:
-        async with conn.cursor() as cur:
-            for day in days:
-                lo = datetime.combine(day, time.min, tzinfo=timezone.utc)
-                hi = lo + timedelta(days=1)
-                if not overwrite:
-                    await cur.execute(
-                        "SELECT 1 FROM kpi_daily WHERE day = %s AND site IS NULL", (day,)
-                    )
-                    if await cur.fetchone():
-                        continue
+    ) as conn, conn.cursor() as cur:
+        for day in days:
+            lo = datetime.combine(day, time.min, tzinfo=UTC)
+            hi = lo + timedelta(days=1)
+            if not overwrite:
                 await cur.execute(
-                    "SELECT * FROM hist_state WHERE subject_kind = 'node' "
-                    "AND started_at < %s AND (ended_at IS NULL OR ended_at > %s)",
-                    (hi, lo),
+                    "SELECT 1 FROM kpi_daily WHERE day = %s AND site IS NULL", (day,)
                 )
-                states = await cur.fetchall()
-                if enabled_sources():
-                    states = await _with_source_downtimes(cur, states, lo, hi, now)
-                # (Un jour antérieur au journal du NOC n'a de bilan que si une
-                # source maître en connaît les équipements.)
-                await cur.execute(
-                    "SELECT * FROM hist_alert WHERE kind = 'technical' "
-                    "AND opened_at < %s AND (closed_at IS NULL OR closed_at > %s)",
-                    (hi, lo),
-                )
-                rows = daily_rows(day, states, await cur.fetchall(), now)
-                if rows:
-                    if overwrite:
-                        await cur.execute("DELETE FROM kpi_daily WHERE day = %s", (day,))
-                        await conn.commit()
-                    await write_rows(rows)
-                    written[day] = len(rows)
+                if await cur.fetchone():
+                    continue
+            await cur.execute(
+                "SELECT * FROM hist_state WHERE subject_kind = 'node' "
+                "AND started_at < %s AND (ended_at IS NULL OR ended_at > %s)",
+                (hi, lo),
+            )
+            states = await cur.fetchall()
+            if enabled_sources():
+                states = await _with_source_downtimes(cur, states, lo, hi, now)
+            # (Un jour antérieur au journal du NOC n'a de bilan que si une
+            # source maître en connaît les équipements.)
+            await cur.execute(
+                "SELECT * FROM hist_alert WHERE kind = 'technical' "
+                "AND opened_at < %s AND (closed_at IS NULL OR closed_at > %s)",
+                (hi, lo),
+            )
+            rows = daily_rows(day, states, await cur.fetchall(), now)
+            if rows:
+                if overwrite:
+                    await cur.execute("DELETE FROM kpi_daily WHERE day = %s", (day,))
+                    await conn.commit()
+                await write_rows(rows)
+                written[day] = len(rows)
     return written
 
 
@@ -596,7 +596,7 @@ async def _with_source_downtimes(cur, states, lo, hi, now):
 async def backfill_missing(days_back: int = 7) -> dict[date, int]:
     """Bilans manquants des derniers jours (collecteur arrêté à l'heure du
     bilan, base indisponible) : recalculés depuis le journal."""
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     days = [today - timedelta(days=offset) for offset in range(days_back, 0, -1)]
     written = await rebuild_days(days, overwrite=False)
     if written:
@@ -678,7 +678,7 @@ def _main() -> None:
     if args.command == "backfill":
         written = asyncio.run(backfill_missing(args.days))
     else:
-        end = args.end or (datetime.now(timezone.utc).date() - timedelta(days=1))
+        end = args.end or (datetime.now(UTC).date() - timedelta(days=1))
         days = [args.start + timedelta(days=n) for n in range((end - args.start).days + 1)]
         written = asyncio.run(rebuild_days(days, overwrite=args.overwrite))
     for day, count in sorted(written.items()):

@@ -23,7 +23,7 @@ function tone(value, good, fair) {
 function Row({ label, value, color, detail, help, updatedAt }) {
   const entry = glossaryEntry(label) ?? (help ? { definition: help } : undefined);
   return (
-    <li className="flex items-baseline gap-2 px-2.5 py-1.5">
+    <li className="flex items-baseline gap-2 px-(--card-pad-x) py-1.5">
       <span className="text-[12px] flex-1 min-w-0">
         {label}
         {entry && (
@@ -62,7 +62,7 @@ export default function DataQuality() {
           label="Tickets rattachés à un équipement"
           value={pct(i?.attachment_rate_pct, 0)}
           color={tone(i?.attachment_rate_pct, 95, 80)}
-          detail={i && `cible ≥ 95 % · ${num(i.network_unlocated)} ticket${pluralS(i.network_unlocated)} sans équipement`}
+          detail={i && `cible ≥ 95 %, ${num(i.network_unlocated)} ticket${pluralS(i.network_unlocated)} sans équipement`}
         />
         <Row
           updatedAt={stamp}
@@ -71,7 +71,7 @@ export default function DataQuality() {
           color={tone(o?.cmdb_coverage_pct, 95, 80)}
           detail={
             o?.cmdb_nodes
-              ? `cible ≥ 95 % · ${num(o.cmdb_supervised)} / ${num(o.cmdb_nodes)} équipements iTop supervisés`
+              ? `cible ≥ 95 %, ${num(o.cmdb_supervised)} / ${num(o.cmdb_nodes)} équipement${pluralS(o.cmdb_nodes)} iTop supervisé${pluralS(o.cmdb_nodes)}`
               : "aucun équipement de la CMDB iTop dans le périmètre"
           }
         />
@@ -82,7 +82,7 @@ export default function DataQuality() {
           color={tone(o?.inventory_complete_pct, 95, 80)}
           detail={
             o &&
-            `${num(o.inventory_missing_type)} sans type déclaré${o.inventory_type_inferred ? ` (dont ${num(o.inventory_type_inferred)} déduits du nom)` : ""} · ${num(o.inventory_missing_site)} sans site`
+            `${num(o.inventory_missing_type)} sans type déclaré${o.inventory_type_inferred ? ` (dont ${num(o.inventory_type_inferred)} déduits du nom)` : ""}, ${num(o.inventory_missing_site)} sans site`
           }
         />
         <Row
@@ -106,7 +106,7 @@ export default function DataQuality() {
               ? variants
                   .slice(0, 3)
                   .map((item) => item.names.join(" / "))
-                  .join(" · ") + (variants.length > 3 ? " …" : "")
+                  .join(", ") + (variants.length > 3 ? " …" : "")
               : "aucun doublon d'écriture"
           }
         />
@@ -120,7 +120,7 @@ export default function DataQuality() {
                 ? "var(--sev-medium)"
                 : "var(--state-up)"
             }
-            detail={`${num(options.data.test_sites.removed)} masqué${pluralS(options.data.test_sites.removed)} · ${num(options.data.test_sites.cleared)} supervisé${pluralS(options.data.test_sites.cleared)}, site vidé`}
+            detail={`${num(options.data.test_sites.removed)} masqué${pluralS(options.data.test_sites.removed)}, ${num(options.data.test_sites.cleared)} supervisé${pluralS(options.data.test_sites.cleared)}, site vidé`}
           />
         )}
         <Row

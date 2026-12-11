@@ -29,6 +29,11 @@ export function useChartTheme() {
       grid: dark ? "rgba(255,255,255,.07)" : "rgba(32,32,96,.08)",
       surface: dark ? "#151c3b" : "#ffffff",
       border: dark ? "rgba(255,255,255,.16)" : "rgba(32,32,96,.16)",
+      // Réticule de survol : un filet, un cran plus marqué que la grille.
+      crosshair: dark ? "rgba(255,255,255,.28)" : "rgba(32,32,96,.28)",
+      // Texte des graphiques dans la police de l'application, pas en
+      // police système (le canvas ne lit pas les variables CSS).
+      font: '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif',
     };
   }, [theme]);
 }

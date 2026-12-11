@@ -47,18 +47,33 @@
   --accent-ink: #6cc0ee;
   --accent-soft: rgba(16, 144, 208, 0.22);
 
-  /* Sévérités — codes fonctionnels, alignés sur la palette de statuts. */
-  --sev-critical: #e5484d;
-  --sev-high: #f08a2c;
-  --sev-medium: #f5a524;
-  --sev-low: #34b26d;
-  --sev-info: #6d8fb8;
+  /* Couleurs de série des graphiques (identité, pas état), ordre fixe.
+     Validées (validate_palette) en clair sur #ffffff et en sombre sur
+     #151c3b : écart daltonisme ΔE 12,1, vision normale 28,6, contraste
+     ≥ 3:1 dans les deux modes — mêmes valeurs dans les deux thèmes.
+     Jamais une couleur de gravité ou d'état pour une simple série. */
+  --series-1: #1090d0;
+  --series-2: #e24d8b;
+
+  /* Sévérités — codes fonctionnels, alignés sur la palette de statuts.
+     Validées (validate_palette, ordre critique → info, sur #151c3b) :
+     voisines séparées de ΔE ≥ 16 en vision normale et ≥ 10 pour les
+     daltoniens ; texte ≥ 4,5:1. L'ambre sort de la bande de clarté des
+     graphiques : il est toujours accompagné de son libellé et d'une icône. */
+  --sev-critical: #f04468;
+  --sev-high: #e8841a;
+  --sev-medium: #f9cc5a;
+  --sev-low: #32b36e;
+  --sev-info: #5d8ece;
   --sev-unknown: #8a94a6;
 
   /* Palette de statuts (AM-05) : vert OK, orange dégradé, rouge critique,
      gris inconnu, violet maintenance. Toujours accompagnée d'une icône et
-     d'un libellé (ui/Badge) : jamais la couleur seule. */
-  --state-up: #1e9e5a;
+     d'un libellé (ui/Badge) : jamais la couleur seule.
+     « En service » est un vert-bleu : un vert pur se confondait avec les
+     rouges pour les daltoniens (ΔE 1,9 face au critique). Validé contre
+     panne, dégradé et critique dans les deux thèmes (ΔE ≥ 9). */
+  --state-up: #0f9d94;
   --state-down: #d92d20;
   --state-degraded: #f59e0b;
   --state-silent: #8a94a6;
@@ -79,9 +94,24 @@
   --font-display: "Poppins", "Segoe UI", system-ui, -apple-system, Roboto,
     "Helvetica Neue", Arial, sans-serif;
 
-  /* Rayons de la maquette : 9 px pour les contrôles, 14 px pour les cartes. */
-  --radius: 8px;
-  --radius-lg: 14px;
+  /* Rayons : un seul petit arrondi, commun aux contrôles et aux panneaux.
+     La hiérarchie vient de la composition (niveaux de page), pas d'une
+     carte plus arrondie que l'autre. */
+  --radius: 6px;
+  --radius-lg: 8px;
+
+  /* Espacements des cartes : une seule échelle pour toute l'application.
+     --card-gap    entre deux cartes (colonnes ET rangées : gap-3 / space-y-3) ;
+     --card-pad-x  marge gauche/droite de tout ce qui est dans une carte
+                   (titre, corps, tuile, première et dernière colonne d'un
+                   tableau) : les bords gauches s'alignent d'une carte à l'autre ;
+     --card-pad-y  marge haute et basse d'une carte ;
+     --section-gap séparation d'une zone de page (sous le bulletin d'état). */
+  --card-gap: 12px;
+  --card-pad-x: 16px;
+  --card-pad-y: 14px;
+  --card-pad-y-compact: 12px;
+  --section-gap: 24px;
 
   /* Zone Z0 : en-tête de 56 px (feuille « Design & placement »). */
   --topbar-h: 56px;
@@ -118,7 +148,8 @@
   --surface-inset: #f7fafd;
   --border: #dae2ec;
   --border-strong: #c3cfdd;
-  --panel-shadow: 0 1px 2px rgba(32, 32, 96, 0.08), 0 4px 14px rgba(32, 32, 96, 0.06);
+  /* Pas d'ombre : un panneau se détache par son filet, comme en sombre. */
+  --panel-shadow: none;
 
   --ink: #202060;
   --ink-2: #3d4476;
@@ -127,18 +158,21 @@
   --accent: #1090d0;
   --accent-ink: #006fa8;
   --accent-soft: rgba(16, 144, 208, 0.14);
-  --accent-grad: linear-gradient(135deg, #1090d0 0%, #0080c0 100%);
 
   /* Gravités : utilisées aussi en texte courant, donc assombries pour le
-     contraste sur fond blanc. */
-  --sev-critical: #c4261b;
-  --sev-high: #c25a0a;
-  --sev-medium: #a86a06;
-  --sev-low: #177a45;
-  --sev-info: #3f6288;
+     contraste sur fond blanc (≥ 4,5:1). Validées sur #ffffff : voisines
+     séparées de ΔE ≥ 15 en vision normale ; 6,4 au plus juste pour les
+     daltoniens (moyenne/faible), légal car libellé et icône toujours présents.
+     « Majeure » est un orange brûlé : à contraste égal, un orange vif se
+     confondait avec le rouge critique ou l'ambre de « Moyenne ». */
+  --sev-critical: #c92228;
+  --sev-high: #803106;
+  --sev-medium: #9f6700;
+  --sev-low: #21834f;
+  --sev-info: #2c6194;
   --sev-unknown: #646d80;
 
-  --state-up: #1e9e5a;
+  --state-up: #0f9d94;
   --state-down: #d92d20;
   --state-degraded: #f59e0b;
   --state-silent: #8a94a6;
@@ -244,6 +278,26 @@
   border-top: 1px solid rgba(255, 255, 255, 0.15);
   color: #d5dcec;
 }
+/* Bulle d'un sigle, après une seconde de survol (AcronymHint). Même
+   teinte que la bulle d'aide « ? », plus courte. */
+.acronym-hint {
+  position: fixed;
+  z-index: 1001;
+  max-width: calc(100vw - 16px);
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  background: #1b2340;
+  color: #f1f4fb;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+.acronym-hint b {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
 /* Terme technique dans un texte : souligné pointillé, aide à côté. */
 .term {
   display: inline-flex;
@@ -257,7 +311,7 @@
 
 /* Tuile cliquable : le lien couvre la tuile SOUS son contenu, pour que le
    « ? » reste un bouton à part (pas de bouton dans un lien). */
-.stat-tile.has-link {
+:is(.stat-tile, .stat-plain).has-link {
   position: relative;
 }
 .stat-link {
@@ -266,11 +320,11 @@
   z-index: 1;
   border-radius: inherit;
 }
-.stat-tile.has-link > :not(.stat-link) {
+:is(.stat-tile, .stat-plain).has-link > :not(.stat-link) {
   position: relative;
   pointer-events: none;
 }
-.stat-tile.has-link .help-tip {
+:is(.stat-tile, .stat-plain).has-link .help-tip {
   pointer-events: auto;
 }
 
@@ -281,6 +335,150 @@
   border-radius: 4px;
 }
 
+/* --- Bulletin d'état (vue Direction) ---------------------------------
+   Seul élément mis en avant de l'écran : posé à même la page, sans carte.
+   Le grand chiffre prend la couleur de l'état du réseau (palette AM-05) ;
+   le reste est à l'encre, pour que cette couleur garde son sens. */
+.bulletin {
+  padding: 6px 2px 4px;
+  /* Le bulletin ouvre la page : une marge de section le sépare des
+     cartes qui suivent (le double de l'écart entre cartes). */
+  margin-bottom: var(--section-gap);
+}
+.bulletin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 32px;
+}
+.bulletin-figure-block {
+  flex: none;
+}
+.bulletin-figure {
+  margin: 0;
+  font: 700 44px/1 var(--font-display);
+  letter-spacing: -0.02em;
+  font-variant-numeric: proportional-nums;
+}
+.bulletin-caption {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.bulletin-title {
+  margin: 2px 0 0;
+  font: 600 20px/1.25 var(--font-display);
+  color: var(--ink);
+  text-wrap: balance;
+}
+.bulletin-text {
+  margin: 6px 0 0;
+  max-width: 72ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+/* Bulletin compact (Supervision, Console) : verdict et constats sur une
+   ligne, à côté du taux ; la bande d'indicateurs se resserre. */
+.bulletin-compact .bulletin-head {
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.bulletin-compact .bulletin-figure {
+  font-size: 28px;
+}
+.bulletin-compact .bulletin-figure-block {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.bulletin-compact .bulletin-caption {
+  margin: 0;
+}
+.bulletin-compact .bulletin-head > .min-w-0 {
+  flex: 1 1 420px;
+}
+.bulletin-compact .bulletin-title {
+  display: inline;
+  margin: 0 8px 0 0;
+  font-size: 16px;
+}
+.bulletin-compact .bulletin-text {
+  display: inline;
+  margin: 0;
+  font-size: 13.5px;
+}
+.bulletin-compact .kpi-strip {
+  margin-top: 12px;
+  padding-top: 12px;
+  gap: 12px 28px;
+}
+
+/* Bande des six indicateurs : alignés sur une même ligne de base, séparés
+   par l'espace et non par des cartes. */
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 32px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+@media (min-width: 640px) {
+  .kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1280px) {
+  .kpi-strip {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.stat-plain {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+}
+.stat-plain.has-link:hover .stat-label {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Liste « À traiter » (Direction) : une pastille de gravité, une phrase. */
+.attention-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attention-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.attention-list li + li {
+  border-top: 1px solid var(--border);
+}
+.attention-list .dot {
+  width: 8px;
+  height: 8px;
+  transform: translateY(-1px);
+}
+.attention-link {
+  text-align: left;
+  color: inherit;
+}
+.attention-link:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Tuile mise en avant (Santé réseau, Z2) : fond marine, texte blanc. */
 .stat-emphasis {
   --ink: #ffffff;
@@ -288,7 +486,10 @@
   --ink-3: #b3b9db;
   --border: rgba(255, 255, 255, 0.18);
   --surface-3: rgba(255, 255, 255, 0.2);
-  background: linear-gradient(135deg, #202060 0%, #0b4f8f 100%) !important;
+  --surface-2: rgba(255, 255, 255, 0.1);
+  --accent-ink: #8fd0f5;
+  /* Aplat marine ANPTIC, sans dégradé décoratif. */
+  background: #202060 !important;
   border-color: #202060 !important;
   color: var(--ink);
 }
@@ -301,6 +502,10 @@
   --ink-2: var(--rail-ink);
   --ink-3: var(--rail-ink-2);
   --border: var(--rail-border);
+  /* Survol des boutons (.btn, .btn-ghost) posés sur le marine : sans ces
+     jetons, fond clair de la page et texte blanc, le libellé disparaît. */
+  --surface-2: var(--rail-hover);
+  --accent-ink: #8fd0f5;
   background: var(--rail-bg);
   color: var(--rail-ink);
 }
@@ -330,7 +535,7 @@
 }
 .brand-card small {
   display: block;
-  font: 500 11px/1.3 var(--font-sans);
+  font: 500 12px/1.3 var(--font-sans);
   color: #5a6478;
   margin-top: 2px;
 }
@@ -449,7 +654,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px 4px;
+  padding: var(--card-pad-y) var(--card-pad-x) 4px;
   background: transparent;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   min-height: 40px;
@@ -461,10 +666,10 @@ body {
 }
 
 .panel-title {
-  font: 600 12px/1.3 var(--font-display);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+  /* Titre de bloc en casse normale, à l'encre : c'est le nom du bloc, pas
+     une étiquette grise en capitales posée au-dessus. */
+  font: 600 14px/1.3 var(--font-sans);
+  color: var(--ink);
   margin: 0;
   min-width: 0;
   white-space: normal;
@@ -475,7 +680,7 @@ body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 8px 16px 14px;
+  padding: 8px var(--card-pad-x) var(--card-pad-y);
   min-height: 0;
   overflow: auto;
 }
@@ -485,36 +690,39 @@ body {
   flex-direction: column;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
-/* Centre les contenus courts dans une carte étirée, sans décaler les contenus longs. */
-.panel-body > :only-child,
-.panel-body-flush > :only-child {
-  margin-block: auto;
+/* Carte étirée à la hauteur de sa rangée : le contenu reste ancré EN HAUT,
+   sous le titre (même ligne de lecture d'une carte à l'autre) ; l'espace
+   en trop va en bas. Seuls les états vide / chargement / erreur, qui n'ont
+   pas de ligne de lecture, se centrent dans la place disponible. */
+.panel-body > :is([role="status"], [role="alert"]):only-child,
+.panel-body-flush > :is([role="status"], [role="alert"]):only-child {
+  flex: 1 1 auto;
 }
 
 /* --- Tuile d'indicateur (AM-04, zone Z2) ----------------------------
    Valeur 32 px en Poppins, libellé en capitales, pied de tuile (fenêtre ·
    source) toujours en bas, hauteur commune à toute la rangée. */
 .stat-tile {
-  padding: 14px 16px;
+  padding: var(--card-pad-y) var(--card-pad-x);
   min-height: 132px;
   gap: 2px;
 }
 .stat-tile.compact {
-  padding: 10px 14px;
+  padding: var(--card-pad-y-compact) var(--card-pad-x);
   min-height: 96px;
 }
 .stat-label {
-  font: 600 11.5px/1.3 var(--font-display);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+  font: 500 13px/1.3 var(--font-sans);
+  color: var(--ink-2);
 }
 .stat-value {
   font-family: var(--font-display);
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
+  /* Grand chiffre isolé : chiffres proportionnels (en tabulaire, « 121 »
+     paraît lâche). Le tabulaire reste pour les colonnes (.num). */
+  font-variant-numeric: proportional-nums;
 }
 .stat-foot {
   margin-top: auto;
@@ -533,7 +741,7 @@ body {
 .kpi-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--card-gap);
 }
 .kpi-grid > * {
   flex: 1 1 170px;
@@ -555,14 +763,12 @@ body {
   top: 0;
   z-index: 2;
   background: var(--panel-bg, var(--surface));
-  color: var(--ink-3);
-  font-family: var(--font-display);
-  font-size: 11px;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   text-align: left;
-  padding: 8px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
   user-select: none;
@@ -587,11 +793,18 @@ body {
 }
 
 .tbl tbody td {
-  padding: 7px 12px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--border);
   height: 36px;
   vertical-align: middle;
   white-space: nowrap;
+}
+/* Première et dernière colonne alignées sur le titre de la carte. */
+.tbl :is(th, td):first-child {
+  padding-left: var(--card-pad-x);
+}
+.tbl :is(th, td):last-child {
+  padding-right: var(--card-pad-x);
 }
 
 .tbl tbody tr:hover td {
@@ -685,10 +898,19 @@ body {
   filter: brightness(1.12);
   background: var(--accent);
   border-color: var(--accent);
+  /* Sans cela, .btn:hover passe le texte en --accent-ink : bleu sur bleu,
+     le libellé disparaît au survol. */
+  color: #fff;
 }
 .light .btn-primary {
-  background: var(--accent-grad);
-  border-color: transparent;
+  /* Aplat bleu profond ANPTIC : texte blanc lisible, sans dégradé. */
+  background: #0080c0;
+  border-color: #0080c0;
+}
+.light .btn-primary:hover:not(:disabled) {
+  filter: none;
+  background: #006fa8;
+  border-color: #006fa8;
 }
 .btn-danger {
   background: transparent;
@@ -698,6 +920,7 @@ body {
 .btn-danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--sev-critical) 14%, transparent);
   border-color: var(--sev-critical);
+  color: var(--sev-critical);
 }
 .btn-ghost {
   background: transparent;
@@ -736,6 +959,27 @@ body {
   resize: vertical;
 }
 .input:focus,
+/* Liste en cascade pas encore disponible : cliquable (pour expliquer
+   pourquoi), mais lue comme inactive. */
+.select[aria-disabled="true"] {
+  color: var(--ink-3);
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+/* Liste à remplir d'abord, signalée après un clic sur sa dépendante. */
+.select.needs-attention {
+  border-color: var(--sev-medium);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sev-medium) 28%, transparent);
+}
+.dependency-notice {
+  width: max-content;
+  max-width: 260px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--sev-medium);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
 .select:focus,
 .textarea:focus {
   outline: none;
@@ -758,12 +1002,10 @@ body {
 
 .field-label {
   display: block;
-  font-family: var(--font-display);
-  font-size: 11px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+  color: var(--ink-2);
   margin-bottom: 3px;
 }
 
@@ -831,15 +1073,13 @@ body {
   padding: 0;
 }
 .nav-section {
-  font: 600 11px/1.2 var(--font-display);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font: 600 12px/1.2 var(--font-sans);
   color: var(--rail-ink-2);
   padding: 16px 12px 6px;
 }
 .nav-badge {
   margin-left: auto;
-  font: 600 11.5px/1.5 var(--font-sans);
+  font: 600 12px/1.5 var(--font-sans);
   padding: 0 8px;
   border-radius: 99px;
   color: #fff;
@@ -948,7 +1188,7 @@ body {
 .leaflet-control-attribution {
   background: color-mix(in srgb, var(--surface) 80%, transparent) !important;
   color: var(--ink-3) !important;
-  font-size: 9px !important;
+  font-size: 10px !important;
 }
 .leaflet-control-attribution a {
   color: var(--ink-2) !important;
@@ -973,6 +1213,14 @@ body {
    fond (#fffbe6 / jaune pâle) par-dessus le style inline. Seule parade
    fiable : repeindre le fond avec une ombre interne, puisque
    `background` est ignoré par le navigateur dans cet état. */
+/* Libellé des champs de connexion : casse normale, à l'encre marine. */
+.login-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3d4476;
+}
 .login-input {
   display: block;
   width: 100%;
@@ -1109,18 +1357,47 @@ video {
     padding-left: max(8px, env(safe-area-inset-left, 0px)) !important;
     padding-right: max(8px, env(safe-area-inset-right, 0px)) !important;
   }
+  /* Petit écran : la même échelle, resserrée d'un cran. Tout ce qui lit
+     les variables (titre, corps, tuiles, tableaux) suit ensemble. */
+  :root {
+    --card-pad-x: 12px;
+    --card-pad-y: 12px;
+    --card-pad-y-compact: 10px;
+    --section-gap: 16px;
+  }
   #contenu {
     padding: 8px !important;
-  }
-  .panel-body {
-    padding: 8px;
   }
   .tbl thead th,
   .tbl tbody td {
     padding-left: 8px;
     padding-right: 8px;
   }
+  .tbl :is(th, td):first-child {
+    padding-left: var(--card-pad-x);
+  }
+  .tbl :is(th, td):last-child {
+    padding-right: var(--card-pad-x);
+  }
   .seg {
     flex-wrap: wrap;
   }
+}
+
+/* Conteneur mesuré du tableau (DataTable) : il prend la largeur de la
+   carte et ne déborde jamais, les colonnes s'y adaptent. Pas d'overflow
+   ici, sinon l'en-tête collant perdrait son conteneur de défilement. */
+.tbl-fit {
+  width: 100%;
+  min-width: 0;
+}
+.tbl td.wrap,
+.tbl th.wrap {
+  overflow-wrap: break-word;
+}
+.tbl .cell-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: normal;
 }

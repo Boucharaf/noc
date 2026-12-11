@@ -1,7 +1,7 @@
 """Tickets iTop : rattachement aux équipements, cycle de traitement, SLA non
 évaluables et budget de lecture (INC-11, INC-19, INC-38, AM-19, AM-20)."""
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -17,7 +17,7 @@ def _ticket(ref, cis=None, status="new", since=None, **extra):
         "severity": "critical",
         "kind": "itsm_ticket",
         "message": f"Ticket {ref}",
-        "since": (since or datetime.now(timezone.utc) - timedelta(hours=5)).isoformat(),
+        "since": (since or datetime.now(UTC) - timedelta(hours=5)).isoformat(),
         "ticket_ref": f"I-{ref}",
         "details": {"status": status, "agent": None, "cis": cis or []},
         **extra,
@@ -87,7 +87,7 @@ def test_open_queue_counts_tickets_per_stage(monkeypatch):
 
 
 def test_stage_times_use_the_itop_status_journal_when_available():
-    opened = datetime(2026, 11, 1, 8, 0, tzinfo=timezone.utc)
+    opened = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
     tickets = [{"id": "1", "start_date": opened.isoformat()}]
     changes = [
         {"ticket_id": "1", "to": "assigned", "at": (opened + timedelta(minutes=30)).isoformat()},
@@ -102,7 +102,7 @@ def test_stage_times_use_the_itop_status_journal_when_available():
 
 
 def test_stage_times_fall_back_to_itop_dates_and_say_so():
-    opened = datetime(2026, 11, 1, 8, 0, tzinfo=timezone.utc)
+    opened = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
     tickets = [{
         "id": "1", "start_date": opened.isoformat(),
         "assignment_date": (opened + timedelta(minutes=20)).isoformat(),

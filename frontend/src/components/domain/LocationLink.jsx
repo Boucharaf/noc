@@ -26,7 +26,7 @@ const PRECISION = {
 
 export default function LocationLink({ site, province, region, position, name, compact = false }) {
   const [open, setOpen] = useState(false);
-  const label = [site, province, region].filter(Boolean).join(" · ") || "localité inconnue";
+  const label = [site, province, region].filter(Boolean).join(", ") || "localité inconnue";
   const located = position?.latitude != null && position?.longitude != null;
   const precision = PRECISION[position?.precision] ?? PRECISION.site;
 
@@ -64,8 +64,8 @@ export default function LocationLink({ site, province, region, position, name, c
         onClose={() => setOpen(false)}
         width={720}
         centered
-        title={name ? `${name} — ${label}` : label}
-        subtitle={`${precision.label} · ${center[0].toFixed(5)}, ${center[1].toFixed(5)}`}
+        title={name ? `${name}, ${label}` : label}
+        subtitle={`${precision.label}, ${center[0].toFixed(5)}, ${center[1].toFixed(5)}`}
         footer={
           <a
             className="btn btn-sm"

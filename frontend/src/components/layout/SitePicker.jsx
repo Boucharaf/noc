@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { num } from "../../lib/format";
 import { localityKey } from "../../lib/locality";
+import { DependencyNotice } from "../ui/Controls";
 
 /**
  * Sélecteur de site avec recherche, sites regroupés par région (INC-29).
@@ -16,7 +17,9 @@ import { localityKey } from "../../lib/locality";
  * chemin région › province › site : deux sites homonymes de provinces
  * différentes restent deux entrées distinctes.
  */
-export default function SitePicker({ regions, region, province, site, onPick, onClear, width = 220 }) {
+export default function SitePicker({
+  regions, region, province, site, onPick, onClear, onBlocked, notice, width = 220,
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -107,12 +110,14 @@ export default function SitePicker({ regions, region, province, site, onPick, on
           type="button"
           className="select text-left truncate flex items-center"
           style={{ paddingRight: site ? 44 : 26, backgroundImage: "none" }}
-          disabled={disabled}
-          onClick={toggle}
+          // Pas de `disabled` natif : le clic doit pouvoir expliquer qu'il
+          // faut d'abord choisir une province (bulle `notice`).
+          aria-disabled={disabled || undefined}
+          onClick={disabled ? onBlocked : toggle}
           aria-haspopup="listbox"
-          aria-expanded={open}
+          aria-expanded={disabled ? undefined : open}
           aria-labelledby="site-picker-label"
-          title={disabled ? "Choisir d'abord une province" : "Site — recherche sur tout le réseau"}
+          title={disabled ? undefined : "Site — recherche sur tout le réseau"}
         >
           <span className="truncate" style={{ color: site ? "var(--ink)" : "var(--ink-3)" }}>
             {disabled ? "Choisir d'abord une province" : site || "Tous les sites"}
@@ -134,6 +139,7 @@ export default function SitePicker({ regions, region, province, site, onPick, on
             <X size={12} />
           </button>
         )}
+        <DependencyNotice>{notice}</DependencyNotice>
         {open && (
           <div
             className="absolute left-0 top-full mt-1 z-[1500] panel"
@@ -181,7 +187,7 @@ export default function SitePicker({ regions, region, province, site, onPick, on
               {groups.map(([regionName, items]) => (
                 <li key={regionName} role="presentation">
                   <div
-                    className="px-2.5 pt-1.5 pb-0.5 text-[11px] uppercase tracking-[0.06em] font-semibold"
+                    className="px-2.5 pt-1.5 pb-0.5 text-[12px] font-semibold"
                     style={{ color: "var(--accent-ink)" }}
                     role="presentation"
                   >
@@ -210,7 +216,7 @@ export default function SitePicker({ regions, region, province, site, onPick, on
                         >
                           <span className="truncate flex-1">{item.site}</span>
                           <span className="shrink-0" style={{ color: "var(--ink-3)" }}>
-                            {item.province} · {num(item.nodes)} équip.
+                            {item.province}, {num(item.nodes)} équip.
                           </span>
                         </li>
                       );

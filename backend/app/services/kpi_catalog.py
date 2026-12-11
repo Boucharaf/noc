@@ -14,8 +14,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
+from integrations import formulas
 from sqlalchemy.orm import Session
 
 from app.services import (
@@ -27,7 +28,6 @@ from app.services import (
     live_service,
     metrics_service,
 )
-from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +206,7 @@ class _Context:
 
     def __init__(self, db: Session, scope: dict, hours: int):
         self.db, self.scope, self.hours = db, scope, hours
-        self.end = datetime.now(timezone.utc)
+        self.end = datetime.now(UTC)
         self.start = self.end - timedelta(hours=hours)
         self._memo: dict[str, asyncio.Future] = {}
 
@@ -296,14 +296,17 @@ def _ok(value, basis: str | None = None, **extra) -> dict:
 async def _k01(c):
     r = await c.ranking()
     return _ok(_need(r["average_pct"], "aucun temps supervisé sur la période", JOURNAL),
-               f"{r['subjects']} équip. supervisés, {r['basis']['unsupervised']} non supervisés à part")
+               f"{r['subjects']} équip. supervisés, "
+               f"{r['basis']['unsupervised']} non supervisés à part")
 
 
 async def _k02(c):
     s = await c.summary()
     b = s["availability_basis"]
-    return _ok(_need(s["fleet_availability_pct"], "aucun équipement supervisé", SUPERVISION),
-               f"{b['up']} / {b['supervised']} supervisés en service")
+    return _ok(
+        _need(s["fleet_availability_pct"], "aucun équipement supervisé", SUPERVISION),
+        f"{b['up']} / {b['supervised']} supervisés en service",
+    )
 
 
 async def _k03(c):
@@ -318,7 +321,9 @@ async def _k04(c):
 
 async def _k05(c):
     s = await c.summary()
-    value = _need(s["alerts_mtta_minutes"], "aucune alerte acquittée datée", "outils de supervision")
+    value = _need(
+        s["alerts_mtta_minutes"], "aucune alerte acquittée datée", "outils de supervision"
+    )
     tto = None
     try:
         tto = (await c.sla())["totals"]["mtto_minutes"]
@@ -335,14 +340,18 @@ async def _k06(c):
 
 async def _k07(c):
     r = await c.ranking()
-    return _ok(_need(r["mtbf_hours"], "aucune panne sur la période", JOURNAL),
-               f"{r['failures']} pannes sur {r['subjects']} équipements")
+    return _ok(
+        _need(r["mtbf_hours"], "aucune panne sur la période", JOURNAL),
+        f"{r['failures']} pannes sur {r['subjects']} équipements",
+    )
 
 
 async def _k08(c):
     t = (await c.sla())["totals"]
-    return _ok(_need(t["compliance_pct"], "aucun incident évalué", "iTop"),
-               f"{t['evaluated'] - t['breached']} / {t['evaluated']} incidents évalués")
+    return _ok(
+        _need(t["compliance_pct"], "aucun incident évalué", "iTop"),
+        f"{t['evaluated'] - t['breached']} / {t['evaluated']} incidents évalués",
+    )
 
 
 async def _incidents_or_raise(c):
@@ -359,10 +368,14 @@ async def _k09(c):
 async def _k10(c):
     data = await _incidents_or_raise(c)
     buckets = {b["key"]: b["count"] for b in data["age_buckets"]}
-    nodes, alerts, _i = await c.nodes()
+    _nodes, alerts, _i = await c.nodes()
     alert_ages = await kpi_service.alert_ages(alerts)
-    return _ok(buckets.get("gt30d", 0), "tickets ouverts depuis plus de 30 jours",
-               breakdown=buckets, alerts=alert_ages)
+    return _ok(
+        buckets.get("gt30d", 0),
+        "tickets ouverts depuis plus de 30 jours",
+        breakdown=buckets,
+        alerts=alert_ages,
+    )
 
 
 async def _journal_covers(c):
@@ -375,9 +388,13 @@ async def _journal_covers(c):
 async def _k11(c):
     await _journal_covers(c)
     r = availability_service.ack_rate(c.db, c.start, c.end, await c.node_ids())
-    return _ok(_need(r["rate_pct"], "aucune alerte critique ouverte sur la période",
-                     "outils de supervision"),
-               f"{r['acknowledged']} / {r['critical']} alertes critiques", undated=r["undated"])
+    return _ok(
+        _need(
+            r["rate_pct"], "aucune alerte critique ouverte sur la période", "outils de supervision"
+        ),
+        f"{r['acknowledged']} / {r['critical']} alertes critiques",
+        undated=r["undated"],
+    )
 
 
 async def _k12(c):
@@ -385,55 +402,76 @@ async def _k12(c):
     alerts = availability_service.alerts_opened(c.db, c.start, c.end, await c.node_ids())
     tickets = (await c.ticket_kpis())["total"]
     _need(alerts["count"] or None, "aucune alerte ouverte sur la période", "outils de supervision")
-    return _ok(formulas.ratio_pct(tickets, alerts["count"], 1),
-               f"{tickets} incidents pour {alerts['count']} alertes")
+    return _ok(
+        formulas.ratio_pct(tickets, alerts["count"], 1),
+        f"{tickets} incidents pour {alerts['count']} alertes",
+    )
 
 
 async def _k13(c):
     await _journal_covers(c)
-    flapping = {r["node_id"] for r in availability_service.flapping(
-        c.db, 1, **{k: c.scope.get(k) for k in ("region", "province", "site")})["rows"]}
-    alerts = availability_service.alerts_opened(c.db, c.start, c.end, await c.node_ids(),
-                                                exclude=flapping)
+    flapping = {
+        r["node_id"]
+        for r in availability_service.flapping(
+            c.db, 1, **{k: c.scope.get(k) for k in ("region", "province", "site")}
+        )["rows"]
+    }
+    alerts = availability_service.alerts_opened(
+        c.db, c.start, c.end, await c.node_ids(), exclude=flapping
+    )
     s = await c.summary()
     supervised = _need(s["nodes_supervised"] or None, "aucun équipement supervisé", SUPERVISION)
     days = c.hours / 24
-    return _ok(round(alerts["count"] / (supervised * days), 2),
-               f"{alerts['count']} alertes, {supervised} équipements, {days:g} j "
-               f"({len(flapping)} instables exclus)")
+    return _ok(
+        round(alerts["count"] / (supervised * days), 2),
+        f"{alerts['count']} alertes, {supervised} équipements, {days:g} j "
+        f"({len(flapping)} instables exclus)",
+    )
 
 
 async def _k14(c):
     await _journal_covers(c)
     rows = availability_service.flapping(
-        c.db, 1, **{k: c.scope.get(k) for k in ("region", "province", "site")})["rows"]
+        c.db, 1, **{k: c.scope.get(k) for k in ("region", "province", "site")}
+    )["rows"]
     return _ok(len(rows), "≥ 5 changements d'état sur la dernière heure")
 
 
 async def _k15(c):
     s = await c.summary()
-    return _ok(_need(s["cmdb_coverage_pct"], "aucun équipement de la CMDB collecté", "iTop"),
-               f"{s['cmdb_supervised']} / {s['cmdb_nodes']} équipements iTop")
+    return _ok(
+        _need(s["cmdb_coverage_pct"], "aucun équipement de la CMDB collecté", "iTop"),
+        f"{s['cmdb_supervised']} / {s['cmdb_nodes']} équipements iTop",
+    )
 
 
 async def _k16(c):
     data = await _incidents_or_raise(c)
-    return _ok(_need(data.get("attachment_rate_pct"), "aucun ticket ouvert", "iTop"),
-               f"{data['network_total'] - data['network_unlocated']} / {data['network_total']} tickets")
+    return _ok(
+        _need(data.get("attachment_rate_pct"), "aucun ticket ouvert", "iTop"),
+        f"{data['network_total'] - data['network_unlocated']} / {data['network_total']} tickets",
+    )
 
 
 async def _k17(c):
     age = _need(await live_service.snapshot_age_s(), "aucun instantané publié", "collecteur du NOC")
     from app.core.config import COLLECT_INTERVAL_S
-    return _ok(round(age / 60, 1), f"intervalle de collecte {COLLECT_INTERVAL_S // 60} min",
-               level=formulas.freshness(age, COLLECT_INTERVAL_S))
+
+    return _ok(
+        round(age / 60, 1),
+        f"intervalle de collecte {COLLECT_INTERVAL_S // 60} min",
+        level=formulas.freshness(age, COLLECT_INTERVAL_S),
+    )
 
 
 async def _k18(c):
     data = await interop_service.status()
     _need(data["tools_total"] or None, "aucune source configurée", "configuration")
-    return _ok(f"{data['tools_healthy']}/{data['tools_total']}", "sources opérationnelles",
-               failing=data["tools_failing"])
+    return _ok(
+        f"{data['tools_healthy']}/{data['tools_total']}",
+        "sources opérationnelles",
+        failing=data["tools_failing"],
+    )
 
 
 async def _latest(c, metric, missing="aucune mesure de latence"):
@@ -443,7 +481,9 @@ async def _latest(c, metric, missing="aucune mesure de latence"):
 
 async def _k19(c):
     values = await _latest(c, "latency_ms")
-    return _ok(round(metrics_service.percentile(values, 95), 1), f"{len(values)} équipements mesurés")
+    return _ok(
+        round(metrics_service.percentile(values, 95), 1), f"{len(values)} équipements mesurés"
+    )
 
 
 async def _k20(c):
@@ -456,15 +496,19 @@ async def _k21(c):
     series = await c.series("jitter_ms")
     jitters = [r["avg_value"] for r in series["node_ranking"] if r.get("avg_value") is not None]
     _need(jitters or None, "aucun historique de latence sur la période", "Zabbix, Centreon")
-    return _ok(round(sum(jitters) / len(jitters), 1),
-               f"{len(jitters)} équipements échantillonnés sur {series['measurable_nodes']}")
+    return _ok(
+        round(sum(jitters) / len(jitters), 1),
+        f"{len(jitters)} équipements échantillonnés sur {series['measurable_nodes']}",
+    )
 
 
 async def _k22(c):
     nodes, _a, _i = await c.nodes()
     capacity = {}
     for node in nodes:
-        bps = sum(int(f.get("capacity_bps") or 0) for f in metrics_service._facts(node, "interfaces"))
+        bps = sum(
+            int(f.get("capacity_bps") or 0) for f in metrics_service._facts(node, "interfaces")
+        )
         if bps:
             capacity[node["id"]] = bps
     _need(capacity or None, "capacité des interfaces non publiée", "NetXMS")
@@ -473,11 +517,17 @@ async def _k22(c):
         for row in (await c.series(metric))["node_ranking"]:
             peaks[row["node_id"]] = max(peaks.get(row["node_id"], 0.0), row["p95_value"])
     usage = {nid: 100.0 * peaks[nid] * 1e6 / capacity[nid] for nid in peaks if nid in capacity}
-    _need(usage or None, "aucun équipement mesuré à la fois en débit et en capacité",
-          "Zabbix/Centreon et NetXMS")
+    _need(
+        usage or None,
+        "aucun équipement mesuré à la fois en débit et en capacité",
+        "Zabbix/Centreon et NetXMS",
+    )
     worst = max(usage, key=usage.get)
-    return _ok(round(usage[worst], 1), f"pire de {len(usage)} équipements échantillonnés",
-               over_70=sum(1 for v in usage.values() if v > 70))
+    return _ok(
+        round(usage[worst], 1),
+        f"pire de {len(usage)} équipements échantillonnés",
+        over_70=sum(1 for v in usage.values() if v > 70),
+    )
 
 
 async def _k23(c):
@@ -493,8 +543,11 @@ async def _k24(c):
             "p95": round(metrics_service.percentile(values, 95), 1) if values else None,
             "nodes": len(values),
         }
-    _need(any(v["nodes"] for v in result.values()) or None,
-          "aucune mesure CPU, mémoire ou disque", "Zabbix, Centreon")
+    _need(
+        any(v["nodes"] for v in result.values()) or None,
+        "aucune mesure CPU, mémoire ou disque",
+        "Zabbix, Centreon",
+    )
     return _ok(result["cpu_pct"]["p95"], "p95 CPU ; détail CPU, mémoire, disque", breakdown=result)
 
 
@@ -504,15 +557,20 @@ async def _k25(c):
 
 async def _k26(c):
     health = (await c.summary())["health"]
-    return _ok(_need(health["score"], "disponibilité non mesurable", JOURNAL),
-               "composantes écartées : " + (", ".join(health["missing"]) or "aucune"))
+    return _ok(
+        _need(health["score"], "disponibilité non mesurable", JOURNAL),
+        "composantes écartées : " + (", ".join(health["missing"]) or "aucune"),
+    )
 
 
 async def _k27(c):
     s = await c.summary()
     total = s["nodes_total"]
-    return _ok(s["nodes_unsupervised"], f"sur {total} équipements",
-               share_pct=formulas.ratio_pct(s["nodes_unsupervised"], total, 1))
+    return _ok(
+        s["nodes_unsupervised"],
+        f"sur {total} équipements",
+        share_pct=formulas.ratio_pct(s["nodes_unsupervised"], total, 1),
+    )
 
 
 async def _k28(c):
@@ -526,31 +584,83 @@ async def _k29(c):
     return _ok(r["failures"], f"{r['subjects']} équipements supervisés")
 
 
-EVALUATORS = {f"KPI-{i:02d}": fn for i, fn in enumerate(
-    (_k01, _k02, _k03, _k04, _k05, _k06, _k07, _k08, _k09, _k10, _k11, _k12, _k13, _k14,
-     _k15, _k16, _k17, _k18, _k19, _k20, _k21, _k22, _k23, _k24, _k25, _k26, _k27, _k28,
-     _k29), start=1)}
+EVALUATORS = {
+    f"KPI-{i:02d}": fn
+    for i, fn in enumerate(
+        (
+            _k01,
+            _k02,
+            _k03,
+            _k04,
+            _k05,
+            _k06,
+            _k07,
+            _k08,
+            _k09,
+            _k10,
+            _k11,
+            _k12,
+            _k13,
+            _k14,
+            _k15,
+            _k16,
+            _k17,
+            _k18,
+            _k19,
+            _k20,
+            _k21,
+            _k22,
+            _k23,
+            _k24,
+            _k25,
+            _k26,
+            _k27,
+            _k28,
+            _k29,
+        ),
+        start=1,
+    )
+}
 
 
 async def _evaluate(context: _Context, kpi_id: str) -> dict:
     try:
         return await EVALUATORS[kpi_id](context)
     except Unavailable as exc:
-        return {"status": "unavailable", "value": None, "missing": exc.missing,
-                "missing_source": exc.source}
-    except (availability_service.HistoryUnavailable, incident_service.IncidentsUnavailable,
-            live_service.SnapshotUnavailable, asyncio.TimeoutError) as exc:
+        return {
+            "status": "unavailable",
+            "value": None,
+            "missing": exc.missing,
+            "missing_source": exc.source,
+        }
+    except (
+        TimeoutError,
+        availability_service.HistoryUnavailable,
+        incident_service.IncidentsUnavailable,
+        live_service.SnapshotUnavailable,
+    ) as exc:
         reason = {
-            availability_service.HistoryUnavailable: ("journal historique illisible", "base du NOC"),
+            availability_service.HistoryUnavailable: (
+                "journal historique illisible",
+                "base du NOC",
+            ),
             incident_service.IncidentsUnavailable: ("historique des tickets non lu", "iTop"),
             live_service.SnapshotUnavailable: ("aucun instantané de collecte", "collecteur du NOC"),
         }.get(type(exc), ("source trop lente (plus de 25 s)", "outil de supervision"))
-        return {"status": "unavailable", "value": None, "missing": reason[0],
-                "missing_source": reason[1]}
+        return {
+            "status": "unavailable",
+            "value": None,
+            "missing": reason[0],
+            "missing_source": reason[1],
+        }
     except Exception:  # noqa: BLE001 — un KPI en échec n'empêche pas les autres
         logger.exception("%s : calcul en échec", kpi_id)
-        return {"status": "unavailable", "value": None, "missing": "erreur de calcul",
-                "missing_source": "NOC (voir les journaux du backend)"}
+        return {
+            "status": "unavailable",
+            "value": None,
+            "missing": "erreur de calcul",
+            "missing_source": "NOC (voir les journaux du backend)",
+        }
 
 
 async def evaluate(db: Session, scope: dict, hours: int, ids: list[str] | None = None) -> dict:
@@ -558,9 +668,12 @@ async def evaluate(db: Session, scope: dict, hours: int, ids: list[str] | None =
     wanted = [item for item in CATALOG if not ids or item["id"] in ids]
     results = await asyncio.gather(*(_evaluate(context, item["id"]) for item in wanted))
     return {
-        "computed_at": datetime.now(timezone.utc).isoformat(),
-        "period": {"hours": hours, "start": context.start.isoformat(),
-                   "end": context.end.isoformat()},
+        "computed_at": datetime.now(UTC).isoformat(),
+        "period": {
+            "hours": hours,
+            "start": context.start.isoformat(),
+            "end": context.end.isoformat(),
+        },
         "scope": scope,
         "kpis": [{**item, **result} for item, result in zip(wanted, results, strict=True)],
     }

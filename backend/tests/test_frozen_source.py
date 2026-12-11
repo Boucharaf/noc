@@ -1,12 +1,12 @@
 """Source arrêtée (dump, export) : ses états et ses alertes ne sont pas actuels."""
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from collector import cycle, history
 from collector.merge import attach_alerts, merge_nodes
 from integrations.models import Alert, Node, ToolHealth
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 
 
 class Source:

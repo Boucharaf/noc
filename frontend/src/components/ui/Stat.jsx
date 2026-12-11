@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { DASH, MISSING } from "../../lib/format";
@@ -76,6 +76,10 @@ function MiniSpark({ values, color }) {
   // une envolée. Seul un changement notable doit se voir.
   const low = Math.min(...points);
   const high = Math.max(...points);
+  // INC-26 : une série sans variation dessinait un trait plat et un point
+  // (rouge sur « Équipements hors service ») qui se lisait comme une alerte.
+  // Rien à montrer : la tendance « = stable » est écrite en clair.
+  if (high === low) return null;
   const span = Math.max(high - low, Math.abs(high) * 0.05, 1);
   const min = (low + high) / 2 - span / 2;
   const coords = points.map((v, i) => [
@@ -85,7 +89,6 @@ function MiniSpark({ values, color }) {
   const line = coords.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   return (
     <svg width={width} height={height} className="shrink-0" aria-hidden="true">
-      <path d={`${line} L${width},${height} L0,${height} Z`} fill={color} opacity="0.12" />
       <path d={line} fill="none" stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
       <circle cx={coords.at(-1)[0]} cy={coords.at(-1)[1]} r="1.8" fill={color} />
     </svg>
@@ -105,6 +108,18 @@ function periodFromFooter(footer) {
   return first && !/équip|supervis|^KPI-/.test(first) && /\d|instantan|mois|jour|semaine|heure|période/.test(first)
     ? first
     : undefined;
+}
+
+/**
+ * Provenance du chiffre pour l'aide « ? » : le pied sans sa période (déjà
+ * affichée sur la ligne « Période »), en phrase : « Journal historique »,
+ * « 1 200 équip. supervisés, calculé le … ».
+ */
+function basisFromFooter(footer) {
+  if (typeof footer !== "string") return undefined;
+  const period = periodFromFooter(footer);
+  const text = footer.split(" · ").filter((part) => part !== period).join(", ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : undefined;
 }
 
 function sparkDelta(values) {
@@ -135,6 +150,8 @@ export default function Stat({
   footer,
   // Tuile mise en avant (Santé réseau, zone Z2) : fond marine ANPTIC.
   emphasis = false,
+  // Sans cadre : l'indicateur se pose sur la page (bande de la Direction).
+  plain = false,
   query,
   loading = false,
   // Aide : période et mise à jour, quand le pied de tuile et la requête ne
@@ -183,12 +200,18 @@ export default function Stat({
     : improving
       ? "var(--state-up)"
       : "var(--sev-high)";
-  const DeltaIcon = flat ? ArrowRight : numericDelta > 0 ? ArrowUpRight : ArrowDownRight;
+  const DeltaIcon = numericDelta > 0 ? ArrowUpRight : ArrowDownRight;
 
   // Maquette : un verdict en mots (« Non évaluable », « Non mesuré ») n'est
   // pas un chiffre — plus petit et atténué, pour ne pas crier un faux KPI.
+  // Pied de tuile textuel (« instantané · iTop ») : c'est une note de
+  // provenance, elle va dans l'aide « ? » au lieu d'occuper une ligne sous
+  // chaque chiffre. Un pied composé (lien, action) reste affiché.
+  const footerText = typeof footer === "string" ? footer : null;
+  const visibleFooter = footerText ? null : footer;
+
   const textual = !pending && typeof value === "string" && !/\d/.test(value) && value !== DASH;
-  const valueSize = textual ? (compact ? 15 : 19) : compact ? 24 : 32;
+  const valueSize = textual ? (compact ? 15 : 19) : compact ? 24 : plain ? 28 : 32;
 
   const body = (
     <>
@@ -204,6 +227,7 @@ export default function Stat({
           label={typeof label === "string" ? label : undefined}
           period={period ?? periodFromFooter(footer)}
           updatedAt={updatedAt ?? updatedAtOf(query)}
+          basis={basisFromFooter(footerText)}
         />
         {status && (
           <span
@@ -244,7 +268,10 @@ export default function Stat({
         )}
         {spark && (
           <span className="ml-auto self-center">
-            <MiniSpark values={spark} color={color ?? "var(--accent)"} />
+            {/* Couleur de la TENDANCE (vert si mieux, orange si pire), pas
+                celle de la valeur : 3 équipements HS stables ne sont pas une
+                courbe rouge. */}
+            <MiniSpark values={spark} color={hasDelta ? deltaColor : color ?? "var(--accent)"} />
           </span>
         )}
       </div>
@@ -274,10 +301,18 @@ export default function Stat({
               style={{ color: deltaColor }}
               title={deltaLabel ?? "Variation vs mois précédent"}
             >
-              <DeltaIcon size={10} aria-hidden="true" />
-              {Math.abs(numericDelta).toLocaleString("fr-FR", {
-                maximumFractionDigits: 2,
-              })}
+              {flat ? (
+                // INC-26 : « → 0 » se lisait comme une valeur ; « = » dit « stable ».
+                "= stable"
+              ) : (
+                <>
+                  <DeltaIcon size={10} aria-hidden="true" />
+                  {numericDelta > 0 ? "+" : "−"}
+                  {Math.abs(numericDelta).toLocaleString("fr-FR", {
+                    maximumFractionDigits: 2,
+                  })}
+                </>
+              )}
             </span>
           )}
           {hint && (
@@ -290,20 +325,19 @@ export default function Stat({
           )}
         </div>
       )}
-      {footer && (
-        <div
-          className="stat-foot pt-1.5 mt-2 border-t text-[12px]"
-          style={{ borderColor: "var(--border)", color: "var(--ink-3)" }}
-        >
-          {footer}
+      {visibleFooter && (
+        <div className="stat-foot mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
+          {visibleFooter}
         </div>
       )}
     </>
   );
 
-  const className = `panel stat-tile ${compact ? "compact" : ""} min-w-0 ${
-    emphasis ? "stat-emphasis" : ""
-  } ${to ? "has-link hover:border-[var(--accent)] transition-colors" : ""}`;
+  const className = plain
+    ? `stat-plain min-w-0 ${to ? "has-link" : ""}`
+    : `panel stat-tile ${compact ? "compact" : ""} min-w-0 ${
+        emphasis ? "stat-emphasis" : ""
+      } ${to ? "has-link hover:border-[var(--accent)] transition-colors" : ""}`;
 
   return (
     <div className={className} aria-busy={pending || undefined}>
@@ -361,16 +395,30 @@ export function StackedBar({ segments, height = 6, title }) {
       />
     );
   }
+  // Une part à zéro ne dessine rien ; les parts sont séparées par 2 px de
+  // fond (pas de bordure), extrémités arrondies. Largeur proportionnelle
+  // à la valeur (flex-grow), l'écart de 2 px étant pris à part égale.
+  const parts = segments.filter((segment) => (segment.value || 0) > 0);
+  const summary = parts
+    .map((segment) => `${segment.label} : ${segment.value} (${Math.round((100 * segment.value) / total)} %)`)
+    .join(", ");
   return (
-    <div className="w-full rounded-full overflow-hidden flex" style={{ height }} title={title}>
-      {segments.map((segment) => (
+    <div
+      className="w-full rounded-full overflow-hidden flex"
+      style={{ height, gap: 2 }}
+      title={title}
+      role="img"
+      aria-label={`${title ? `${title}. ` : ""}${summary}`}
+    >
+      {parts.map((segment) => (
         <div
           key={segment.key}
           style={{
-            width: `${((segment.value || 0) / total) * 100}%`,
+            flex: `${segment.value} 1 0`,
+            minWidth: 2,
             background: segment.color,
           }}
-          title={`${segment.label} : ${segment.value}`}
+          title={`${segment.label} : ${segment.value} (${Math.round((100 * segment.value) / total)} %)`}
         />
       ))}
     </div>
@@ -382,7 +430,7 @@ export function DefRow({ label, children, mono = false }) {
   return (
     <div className="flex items-baseline gap-2 py-[3px]">
       <span
-        className="text-[12px] uppercase tracking-[0.06em] shrink-0"
+        className="text-[12px] shrink-0"
         style={{ color: "var(--ink-3)", minWidth: 108 }}
       >
         {label}

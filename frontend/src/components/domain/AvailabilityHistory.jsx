@@ -4,6 +4,7 @@ import { EmptyState, QueryBoundary } from "../ui/States";
 import { pluralS, dateTime, duration, num, availabilityPct, MISSING } from "../../lib/format";
 import { nodeStateMeta, thresholdColor } from "../../lib/vocabulary";
 import { useNodeHistory } from "../../hooks/queries";
+import useNow from "../../hooks/useNow";
 import { useWindowStore, windowDays, windowLabel } from "../../store/ui";
 
 /**
@@ -16,8 +17,8 @@ import { useWindowStore, windowDays, windowLabel } from "../../store/ui";
 
 /** Frise des états sur la fenêtre ; les trous restent des trous. */
 function StateTimeline({ segments, days, label }) {
+  const end = useNow();
   if (!segments?.length) return null;
-  const end = Date.now();
   const start = end - days * 86_400_000;
   const span = end - start;
   return (
@@ -95,7 +96,7 @@ export default function AvailabilityHistory({ nodeId }) {
           const downMinutes = node.minutes?.down ?? 0;
           return (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-3">
                 <Stat query={query} period={span}
                   compact
                   label="Disponibilité"
@@ -143,7 +144,7 @@ export default function AvailabilityHistory({ nodeId }) {
               {data.links?.length > 0 && (
                 <div>
                   <h3
-                    className="text-[12px] font-semibold uppercase tracking-[0.07em] mb-1"
+                    className="text-[12px] font-semibold mb-1"
                     style={{ color: "var(--ink-3)" }}
                   >
                     Liens surveillés ({data.links.length})

@@ -111,7 +111,7 @@ const ENTRIES = [
     term: "Non supervisé",
     labels: ["non supervise", "non supervises", "equipements non supervises", "etat inconnu", "equipement non supervise"],
     definition: "Équipement qu'aucun outil n'observe à cet instant : son état n'est pas démontré.",
-    formula: "équipements sans mesure récente (au-delà de 5 intervalles de contrôle) ou connus de la seule CMDB",
+    formula: "équipements sans mesure récente (plus de 2 intervalles de mesure) ou connus de la seule CMDB",
     source: "outils de supervision et CMDB iTop",
     period: "instant",
     note: "Jamais compté hors service, jamais dans le dénominateur des taux : il est compté à part.",

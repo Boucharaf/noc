@@ -28,6 +28,14 @@ const LOGIN_TABS = [
   { value: "pin", label: "Code PIN", icon: KeyRound },
 ];
 
+/** Motif de la dernière déconnexion, affiché à l'arrivée sur l'écran. */
+const LOGOUT_MESSAGES = {
+  expired: "Votre session a expiré. Reconnectez-vous.",
+  password_changed: "Mot de passe modifié. Reconnectez-vous avec le nouveau mot de passe.",
+  credentials_changed:
+    "Identifiants enregistrés. Reconnectez-vous avec votre nouvel identifiant et votre nouveau mot de passe.",
+};
+
 export default function LoginPage() {
   const token = useAuthStore((s) => s.token);
   const role = useAuthStore((s) => s.user?.role);
@@ -46,20 +54,13 @@ export default function LoginPage() {
   const passwordRef = useRef(null);
   const [showPassword, setShowPassword] = useState(false);
   const [pin, setPin] = useState("");
-  const [error, setError] = useState(null);
+  // Le motif de déconnexion sert de message initial, puis est effacé du
+  // store : il ne doit s'afficher qu'une fois.
+  const [error, setError] = useState(() => LOGOUT_MESSAGES[logoutReason] ?? null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    if (logoutReason === "expired") {
-      setError("Votre session a expiré. Reconnectez-vous.");
-      clearLogoutReason();
-    } else if (logoutReason === "password_changed") {
-      setError("Mot de passe modifié. Reconnectez-vous avec le nouveau mot de passe.");
-      clearLogoutReason();
-    } else if (logoutReason === "credentials_changed") {
-      setError("Identifiants enregistrés. Reconnectez-vous avec votre nouvel identifiant et votre nouveau mot de passe.");
-      clearLogoutReason();
-    }
+    if (LOGOUT_MESSAGES[logoutReason]) clearLogoutReason();
   }, [logoutReason, clearLogoutReason]);
 
   // Le verrou vise un compte : un collègue peut se connecter avec le sien sur
@@ -173,7 +174,7 @@ export default function LoginPage() {
                     cursor: "pointer",
                     color: active ? "#0e7ec2" : "#718096",
                     background: active ? "#e8f3fb" : "#f1f3f6",
-                    transition: "all 0.15s ease",
+                    transition: "color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease",
                   }}
                   onClick={() => {
                     setMode(tab.value);
@@ -212,17 +213,7 @@ export default function LoginPage() {
                 </p>
 
                 <label style={{ display: "block" }}>
-                  <span
-                    style={{
-                      display: "block",
-                      fontSize: 12,
-                      fontWeight: 600,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "#52627a",
-                      marginBottom: 4,
-                    }}
-                  >
+                  <span className="login-label">
                     Identifiant
                   </span>
                   <div style={{ position: "relative" }}>
@@ -248,17 +239,7 @@ export default function LoginPage() {
                 </label>
 
                 <label style={{ display: "block" }}>
-                  <span
-                    style={{
-                      display: "block",
-                      fontSize: 12,
-                      fontWeight: 600,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "#52627a",
-                      marginBottom: 4,
-                    }}
-                  >
+                  <span className="login-label">
                     Mot de passe
                   </span>
                   <div style={{ position: "relative" }}>
@@ -325,17 +306,7 @@ export default function LoginPage() {
                   déjà été saisis au moins une fois.
                 </p>
                 <label style={{ display: "block" }}>
-                  <span
-                    style={{
-                      display: "block",
-                      fontSize: 12,
-                      fontWeight: 600,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "#52627a",
-                      marginBottom: 4,
-                    }}
-                  >
+                  <span className="login-label">
                     Identifiant
                   </span>
                   <input
@@ -440,15 +411,14 @@ const submitBtnStyle = {
   height: 42,
   borderRadius: 6,
   border: "none",
-  background: "linear-gradient(135deg, #1a9ad9 0%, #0d6fb0 100%)",
+  // Aplat bleu ANPTIC, le même que .btn-primary en clair : ni dégradé ni halo.
+  background: "#0080c0",
   color: "#fff",
   fontSize: 13.5,
   fontWeight: 600,
   fontFamily: "inherit",
-  letterSpacing: "0.02em",
   cursor: "pointer",
   transition: "filter 0.15s ease",
-  boxShadow: "0 2px 8px rgba(13, 111, 176, 0.35)",
 };
 
 const pinBtnStyle = {

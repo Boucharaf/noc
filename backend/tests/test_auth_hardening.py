@@ -52,7 +52,9 @@ def test_a_forged_device_cookie_gives_no_bypass(redis):
     token = auth_service.create_device_token()
     assert auth_service.device_id(token, 180)
     assert auth_service.device_id(token[:-1] + ("0" if token[-1] != "0" else "1"), 180) is None
-    assert auth_service.device_id("a.b.c", 180) is None and auth_service.device_id(None, 180) is None
+    assert (
+        auth_service.device_id("a.b.c", 180) is None and auth_service.device_id(None, 180) is None
+    )
 
 
 def api_routes(app):
@@ -63,6 +65,7 @@ def api_routes(app):
     parcours naïf ne verrait aucune route — un contrôle qui passerait à vide.
     Renvoie des couples (chemin, route, dépendances ajoutées à l'inclusion).
     """
+
     def walk(routes, prefix="", extra=()):
         for route in routes:
             if isinstance(route, APIRoute):
@@ -76,6 +79,7 @@ def api_routes(app):
                     prefix + (getattr(context, "prefix", "") or ""),
                     extra + tuple(getattr(context, "dependencies", None) or ()),
                 )
+
     return list(walk(app.routes))
 
 
@@ -85,10 +89,18 @@ def test_every_api_route_is_protected_server_side():
     from app.main import app
 
     public = {
-        "/api/health", "/api/health/live", "/api/auth/support", "/api/auth/lock-status",
-        "/api/auth/login", "/api/auth/pin-login", "/api/auth/refresh", "/api/auth/logout",
-        "/api/auth/password-reset/request", "/api/auth/password-reset/confirm",
-        "/api/auth/pin-reset/request", "/api/auth/pin-reset/confirm",
+        "/api/health",
+        "/api/health/live",
+        "/api/auth/support",
+        "/api/auth/lock-status",
+        "/api/auth/login",
+        "/api/auth/pin-login",
+        "/api/auth/refresh",
+        "/api/auth/logout",
+        "/api/auth/password-reset/request",
+        "/api/auth/password-reset/confirm",
+        "/api/auth/pin-reset/request",
+        "/api/auth/pin-reset/confirm",
     }
     guards = {"get_current_user", "_check", "require_internal_key"}
 
@@ -97,14 +109,16 @@ def test_every_api_route_is_protected_server_side():
         for sub in dependant.dependencies:
             yield from names(sub)
 
-    routes = [(path, route, extra) for path, route, extra in api_routes(app)
-              if path.startswith("/api/")]
+    routes = [
+        (path, route, extra) for path, route, extra in api_routes(app) if path.startswith("/api/")
+    ]
     # Garde-fou : un parcours qui ne trouve rien ne prouve rien.
     assert len(routes) > 50, f"seulement {len(routes)} routes /api/ trouvées"
     unprotected = sorted(
-        path for path, route, extra in routes
+        path
+        for path, route, extra in routes
         if path not in public
-        and not guards & (set(names(route.dependant))
-                          | {getattr(dep.dependency, "__name__", "") for dep in extra})
+        and not guards
+        & (set(names(route.dependant)) | {getattr(dep.dependency, "__name__", "") for dep in extra})
     )
     assert unprotected == []

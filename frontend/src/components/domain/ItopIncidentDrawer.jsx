@@ -38,7 +38,7 @@ function Section({ title, children, aside }) {
     <section className="mb-3">
       <div className="flex items-center gap-2 mb-1">
         <h3
-          className="text-[12px] font-semibold uppercase tracking-[0.07em]"
+          className="text-[12px] font-semibold"
           style={{ color: "var(--ink-3)" }}
         >
           {title}
@@ -78,13 +78,13 @@ export default function ItopIncidentDrawer({ incidentKey, open, onClose }) {
       open={open}
       onClose={onClose}
       width={620}
-      title={incident ? `${incident.ref ?? incident.key} — ${incident.title}` : "Incident"}
+      title={incident ? `${incident.ref ?? incident.key} : ${incident.title}` : "Incident"}
       badge={incident && <SeverityBadge severity={incident.severity} />}
       subtitle={
         incident && (
           <span className="flex flex-wrap items-center gap-2">
             <Badge color={status.color}>
-              {incident.stage ? `${STAGE_LABEL[incident.stage]} · ` : ""}
+              {incident.stage ? `${STAGE_LABEL[incident.stage]}, ` : ""}
               {status.label}
             </Badge>
             <span title={sla.sla_reason ?? slaMeta.hint}>
@@ -300,8 +300,8 @@ function TicketLinkSection({ incident }) {
         {source ? LINK_SOURCE[source] : "aucun équipement identifié"}
         {source === "manual" && incident.link && (
           <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-            {incident.link.node_name} · le {dateTime(incident.link.created_at)}
-            {incident.link.note ? ` · « ${incident.link.note} »` : ""}
+            {incident.link.node_name}, le {dateTime(incident.link.created_at)}
+            {incident.link.note ? `, « ${incident.link.note} »` : ""}
           </span>
         )}
         {source === "ci" && canLink && (
@@ -383,11 +383,11 @@ function TicketLinkSection({ incident }) {
           <ul className="mt-1 space-y-0.5">
             {history.map((entry) => (
               <li key={`${entry.at}-${entry.action}`}>
-                <span className="num">{dateTime(entry.at)}</span> · {entry.by ?? "compte supprimé"} ·{" "}
+                <span className="num">{dateTime(entry.at)}</span>, {entry.by ?? "compte supprimé"} :{" "}
                 {entry.action === "incident.ci_linked"
                   ? `rattaché à ${entry.detail?.node?.to ?? "?"}${entry.detail?.node?.from ? ` (avant : ${entry.detail.node.from})` : ""}`
                   : `rattachement retiré (${entry.detail?.node?.from ?? "?"})`}
-                {entry.detail?.note ? ` · « ${entry.detail.note} »` : ""}
+                {entry.detail?.note ? `, « ${entry.detail.note} »` : ""}
               </li>
             ))}
           </ul>

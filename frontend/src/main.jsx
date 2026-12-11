@@ -14,6 +14,12 @@ import "@fontsource/poppins/latin-700.css";
 import "@fontsource/ibm-plex-sans/latin-400.css";
 import "@fontsource/ibm-plex-sans/latin-500.css";
 import "@fontsource/ibm-plex-sans/latin-600.css";
+// 700 : gras des <strong>/<b> et des compteurs du mur. Sans ce fichier, le
+// navigateur fabrique un faux gras, plus épais et flou.
+import "@fontsource/ibm-plex-sans/latin-700.css";
+// Italique 400 : libellés « non localisé » / « inconnu » des tableaux et
+// infobulles (sinon simple texte penché par le navigateur).
+import "@fontsource/ibm-plex-sans/latin-400-italic.css";
 import "./index.css";
 import "leaflet/dist/leaflet.css";
 

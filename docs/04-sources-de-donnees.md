@@ -25,6 +25,7 @@ Méthodes facultatives, vides par défaut :
 | `fetch_latest(node)` | backend | Dernières valeurs d'un équipement | Zabbix |
 | `fetch_maintenance()` | collecteur | Maintenances planifiées | iTop (changements), Zabbix |
 | `fetch_work_orders()` | collecteur | Ordres de travail | iTop |
+| `fetch_site_contacts()` | collecteur | Contacts d'intervention par lieu (personnes actives) | iTop |
 | `fetch_incident_history(début, fin)`, `fetch_sla_targets()` | backend, à la demande | Tickets de la période, engagements contractuels | iTop |
 
 Un équipement peut porter des **faits de fiche** (`Node.details`) : inventaire
@@ -140,6 +141,12 @@ pas su lire la gravité ne doit pas disparaître de l'écran.
   le problème Zabbix à l'origine du ticket et le repère parmi les alertes.
 - **Rattachement** : les identifiants numériques iTop sont utilisés pour
   faire correspondre `id` et `functionalci_id`, pas les clés OQL `Classe::id`.
+- **Contacts d'intervention** : classe `Person` (`status = 'active'`, lieu
+  renseigné) ; nom, fonction, organisation, courriel, téléphones. Une personne
+  est associée aux équipements dont le lieu iTop est le sien, et affichée sur
+  la fiche de leur site. Seuls les comptes NOC authentifiés les voient ;
+  aucune personne sans lieu n'est lue. Classe absente : signalée, pas
+  d'erreur.
 
 ### NetXMS 5.0 — deux connecteurs, un seul réglage
 

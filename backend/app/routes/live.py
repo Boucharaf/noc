@@ -14,7 +14,6 @@ NOC est celui où il ne sait pas qu'il est aveugle.
 from __future__ import annotations
 
 import logging
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -402,29 +401,36 @@ async def live_trend(
     collecte des dernières 24 h. Tenu pour le réseau, les régions et les
     provinces ; un site se lit sur sa province (`level` le dit)."""
     region, province = scope.get("region"), scope.get("province")
-    level, place = ("province", province) if province else ("region", region) if region else ("network", None)
+    level, place = (
+        ("province", province) if province
+        else ("region", region) if region
+        else ("network", None)
+    )
     points = []
     for point in await live_service.get_trend():
         bucket = (
-            point.get("g") if level == "network"
+            point.get("g")
+            if level == "network"
             else (point.get("p" if level == "province" else "r") or {}).get(place)
         )
         if not bucket:
             continue
-        points.append({
-            "at": point["at"],
-            "availability_pct": bucket.get("av"),
-            "nodes": bucket.get("n"),
-            "nodes_down": bucket.get("down"),
-            "nodes_up": bucket.get("up"),
-            "nodes_degraded": bucket.get("deg"),
-            # Anciens points : « sil » (muet) avant la fusion dans « inconnu ».
-            "nodes_unknown": bucket.get("unk", bucket.get("sil")),
-            "nodes_maintenance": bucket.get("mnt"),
-            "alerts": bucket.get("al"),
-            "alerts_critical": bucket.get("cr"),
-            "incidents": bucket.get("inc"),
-        })
+        points.append(
+            {
+                "at": point["at"],
+                "availability_pct": bucket.get("av"),
+                "nodes": bucket.get("n"),
+                "nodes_down": bucket.get("down"),
+                "nodes_up": bucket.get("up"),
+                "nodes_degraded": bucket.get("deg"),
+                # Anciens points : « sil » (muet) avant la fusion dans « inconnu ».
+                "nodes_unknown": bucket.get("unk", bucket.get("sil")),
+                "nodes_maintenance": bucket.get("mnt"),
+                "alerts": bucket.get("al"),
+                "alerts_critical": bucket.get("cr"),
+                "incidents": bucket.get("inc"),
+            }
+        )
     return {
         "level": level,
         "place": place,
@@ -498,11 +504,22 @@ async def network_series(
     """
     try:
         nodes, _alerts, _incidents = await geo_service.scoped(
-            db, region=region, province=province, site=site, search=search,
-            organisation=organisation, node_type=node_type,
+            db,
+            region=region,
+            province=province,
+            site=site,
+            search=search,
+            organisation=organisation,
+            node_type=node_type,
         )
         return await metrics_service.network_series(
-            metric, period, sample, None, organisation, node_type, nodes=nodes,
+            metric,
+            period,
+            sample,
+            None,
+            organisation,
+            node_type,
+            nodes=nodes,
             previous=previous,
         )
     except live_service.SnapshotUnavailable as exc:

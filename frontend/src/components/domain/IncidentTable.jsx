@@ -16,6 +16,12 @@ import { ageFrom, dateTime, duration, ellipsis, smartTime, MISSING } from "../..
  *
  * `variant` adapte la densité au contexte : "wall" pour le mur d'alertes
  * (peu de colonnes, lisible de loin), "full" pour l'écran d'analyse.
+ *
+ * Largeur : le tableau tient dans sa carte, sans défilement horizontal.
+ * Quand la place manque, il retire d'abord « Détecté » (déjà dans
+ * l'infobulle de l'âge), puis « Source », « Acquit. outil » et enfin
+ * « Site », qui passe alors sous le nom de l'équipement. Le détail complet
+ * reste dans le panneau latéral ouvert au clic.
  */
 export default function IncidentTable({
   incidents,
@@ -30,9 +36,9 @@ export default function IncidentTable({
     {
       key: "severity",
       header: "Gravité",
-      width: 118,
-      render: (row) => (
-        <SeverityBadge severity={row.severity} short={compact} source={row.source_severity} tool={row.tool ?? row.source_tool} />
+      width: 96,
+      render: (row, _index, { width }) => (
+        <SeverityBadge severity={row.severity} short={compact || width < 760} source={row.source_severity} tool={row.tool ?? row.source_tool} />
       ),
     },
     {
@@ -76,26 +82,25 @@ export default function IncidentTable({
     {
       key: "node",
       header: "Équipement",
-      width: compact ? 150 : 190,
-      render: (row) =>
-        row.node_id ? (
-          <Link
-            to={`/equipements/${row.node_id}`}
-            className="hover:underline"
-            style={{ color: "var(--ink)", textDecoration: "none" }}
-            onClick={(event) => event.stopPropagation()}
-            title="Ouvrir la fiche équipement"
-          >
-            {row.node_name}
-          </Link>
-        ) : (
-          <span style={{ color: "var(--ink-3)" }}>{row.node_name || "Aucun équipement rattaché"}</span>
-        ),
+      width: compact ? 150 : 180,
+      wrap: true,
+      render: (row, _index, { hidden }) => (
+        <>
+          {renderNode(row)}
+          {hidden.has("locality") && (
+            <span className="cell-sub" title={row.region ? `Région : ${row.region}` : undefined}>
+              {row.locality || MISSING.notProvided}
+            </span>
+          )}
+        </>
+      ),
     },
     {
       key: "locality",
       header: "Site",
-      width: 130,
+      width: 120,
+      wrap: true,
+      hideBelow: 620,
       render: (row) => (
         <span style={{ color: "var(--ink-2)" }} title={row.region ? `Région : ${row.region}` : undefined}>
           {row.locality || MISSING.notProvided}
@@ -103,6 +108,22 @@ export default function IncidentTable({
       ),
     },
   ];
+
+  function renderNode(row) {
+    return row.node_id ? (
+      <Link
+        to={`/equipements/${row.node_id}`}
+        className="hover:underline"
+        style={{ color: "var(--ink)", textDecoration: "none" }}
+        onClick={(event) => event.stopPropagation()}
+        title="Ouvrir la fiche équipement"
+      >
+        {row.node_name}
+      </Link>
+        ) : (
+      <span style={{ color: "var(--ink-3)" }}>{row.node_name || "Aucun équipement rattaché"}</span>
+        );
+  }
 
   columns.push({
     key: "description",
@@ -112,7 +133,7 @@ export default function IncidentTable({
     // technique principale — ne s'affichait plus du tout.
     wrap: true,
     render: (row) => (
-      <span className="flex items-start gap-1.5" style={{ minWidth: 220 }} title={row.description ?? ""}>
+      <span className="flex items-start gap-1.5" style={{ minWidth: 160 }} title={row.description ?? ""}>
         {row.is_maintenance && (
           <Wrench
             size={11}
@@ -134,6 +155,7 @@ export default function IncidentTable({
     key: "ack",
     header: "Acquit. outil",
     width: 96,
+    hideBelow: 760,
     render: (row) =>
       row.acknowledged ? (
         <span style={{ color: "var(--accent-ink)" }}>acquittée</span>
@@ -147,6 +169,7 @@ export default function IncidentTable({
       key: "detected",
       header: "Détecté",
       width: 104,
+      hideBelow: 1080,
       mono: true,
       render: (row) => (
         <span style={{ color: "var(--ink-3)" }} title={dateTime(row.detected_at)}>
@@ -157,7 +180,9 @@ export default function IncidentTable({
     columns.push({
       key: "tool",
       header: "Source",
-      width: 84,
+      width: 110,
+      wrap: true,
+      hideBelow: 920,
       render: (row) => (
         <div className="flex flex-col items-start gap-0.5">
           <ToolTag tool={row.source_tool} />
@@ -168,7 +193,7 @@ export default function IncidentTable({
             {row.frozen
               ? `Non corrigée au ${dateTime(row.last_observed_at)}`
               : row.stale
-              ? `Périmé · ${row.kind === "itsm_ticket" ? "ITSM" : "supervision"}`
+              ? `Périmé, ${row.kind === "itsm_ticket" ? "ITSM" : "supervision"}`
               : row.kind === "itsm_ticket"
                 ? "Ticket ITSM"
                 : "Alerte technique"}

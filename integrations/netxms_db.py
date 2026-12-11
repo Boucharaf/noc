@@ -31,6 +31,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+from datetime import UTC
 
 from .base import SourceClient, ToolUnavailable
 from .models import Alert, Node, ToolHealth
@@ -269,10 +270,9 @@ class NetXMSDatabaseClient(SourceClient):
                     f"-c statement_timeout={int(self.timeout_s * 1000)}"
                 ),
             )
-            async with conn:
-                async with conn.cursor() as cursor:
-                    await cursor.execute(sql)
-                    rows = await cursor.fetchall()
+            async with conn, conn.cursor() as cursor:
+                await cursor.execute(sql)
+                rows = await cursor.fetchall()
         except psycopg.Error as exc:
             self.breaker.record_failure()
             raise ToolUnavailable(self.name, _first_line(exc)) from exc
@@ -624,9 +624,8 @@ def _downtime_time(value):
     if value is None:
         return None
     if hasattr(value, "tzinfo"):
-        from datetime import timezone
 
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
     try:
         number = int(value)
     except (TypeError, ValueError):

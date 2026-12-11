@@ -2,6 +2,7 @@ import { AlertTriangle } from "lucide-react";
 
 import { failingFor, toolNames } from "../../lib/sources";
 import { useSourceHealth } from "../../hooks/queries";
+import useNow from "../../hooks/useNow";
 
 /**
  * « iTop en erreur — données incomplètes » sous une tuile ou en tête d'un
@@ -13,6 +14,7 @@ import { useSourceHealth } from "../../hooks/queries";
  */
 export default function SourceWarning({ sources, inline = false }) {
   const health = useSourceHealth();
+  const now = useNow();
   const failing = failingFor(health.data?.tools, sources);
   if (!failing.length) return null;
   const stamp = failing
@@ -23,7 +25,7 @@ export default function SourceWarning({ sources, inline = false }) {
     ? new Date(stamp).toLocaleString("fr-FR", {
         timeZone: "Africa/Ouagadougou",
         // Une donnée d'un autre jour sans sa date passerait pour celle du jour.
-        ...(Date.now() - Date.parse(stamp) > 86_400_000
+        ...(now - Date.parse(stamp) > 86_400_000
           ? { day: "2-digit", month: "2-digit", year: "numeric" }
           : {}),
         hour: "2-digit",

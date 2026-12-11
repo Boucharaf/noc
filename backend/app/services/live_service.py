@@ -23,21 +23,23 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from app.core.config import COLLECT_INTERVAL_S, CORE_GROUPS, NODE_STATES, SUPERVISION_TOOLS
-from app.db.redis_client import get_store, redis_sync
 from collector.state import (
     KEY_ALERTS,
     KEY_LATEST,
     KEY_MAINTENANCE,
     KEY_META,
     KEY_NODES,
+    KEY_SITE_CONTACTS,
     KEY_TREND,
     KEY_WORK_ORDERS,
 )
 from integrations import formulas
 from integrations.config import tool_config
+
+from app.core.config import COLLECT_INTERVAL_S, CORE_GROUPS, NODE_STATES, SUPERVISION_TOOLS
+from app.db.redis_client import get_store, redis_sync
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +152,12 @@ async def get_maintenance() -> list[dict]:
 async def get_work_orders() -> list[dict]:
     """Ordres de travail iTop (interventions), rattachés au parc."""
     return await _read_cached(KEY_WORK_ORDERS) or []
+
+
+async def get_site_contacts() -> list[dict]:
+    """Contacts d'intervention des lieux iTop, rattachés au parc
+    (`node_keys`) par le collecteur."""
+    return await _read_cached(KEY_SITE_CONTACTS) or []
 
 
 _trend_cache: tuple[str, list[dict]] | None = None
@@ -371,7 +379,7 @@ def is_fresh(stamp: str | None) -> bool:
     except (TypeError, ValueError):
         return False
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        when = when.replace(tzinfo=UTC)
     return formulas.freshness(formulas.age_s(when), formulas.measure_interval_s()) == "fresh"
 
 
@@ -390,8 +398,8 @@ async def snapshot_age_s() -> float | None:
     except (TypeError, ValueError):
         return None
     if collected.tzinfo is None:
-        collected = collected.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - collected).total_seconds()
+        collected = collected.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - collected).total_seconds()
 
 
 async def is_stale() -> bool:
@@ -464,7 +472,7 @@ async def fleet_summary(
             "unsupervised": unsupervised,
             "maintenance": by_state.get("maintenance", 0),
             "total": total,
-            "computed_at": datetime.now(timezone.utc).isoformat(),
+            "computed_at": datetime.now(UTC).isoformat(),
         },
     }
 

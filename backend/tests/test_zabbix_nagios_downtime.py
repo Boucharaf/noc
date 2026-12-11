@@ -5,13 +5,13 @@ priorité, sinon disponibilité de l'agent) ; pertes et latence ne sont pas des
 pannes. Nagios : changements d'état HARD ; UNREACHABLE n'est pas une panne.
 """
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from collector import downtime
 from integrations.nagios import NagiosClient
 from integrations.zabbix import ZabbixClient, _availability_family
 
-T0 = datetime(2026, 11, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 1, tzinfo=UTC)
 H = timedelta(hours=1)
 
 

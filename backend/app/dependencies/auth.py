@@ -66,7 +66,9 @@ def get_current_user(
                 status_code=403,
                 detail={
                     "error": "credentials_change_required",
-                    "message": "Première connexion : changez votre identifiant et votre mot de passe.",
+                    "message": (
+                        "Première connexion : changez votre identifiant et votre mot de passe."
+                    ),
                 },
             )
     elif user.must_change_password and not (
@@ -95,8 +97,11 @@ def require_role(*allowed_roles: str):
         if current_user.role not in allowed_roles:
             role = current_user.role
             audit_service.record(
-                db, "access.denied", actor=current_user,
-                target=f"{request.method} {request.url.path}"[:200], request=request,
+                db,
+                "access.denied",
+                actor=current_user,
+                target=f"{request.method} {request.url.path}"[:200],
+                request=request,
             )
             raise HTTPException(
                 status_code=403,

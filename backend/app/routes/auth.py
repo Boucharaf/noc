@@ -489,7 +489,9 @@ def complete_first_login(
         _record_failure(scopes, db, request, current_user.username)
         raise HTTPException(401, "Mot de passe actuel incorrect.")
     if payload.new_username.lower() == current_user.username.lower():
-        raise HTTPException(422, "Le nouvel identifiant doit être différent de l'identifiant provisoire.")
+        raise HTTPException(
+            422, "Le nouvel identifiant doit être différent de l'identifiant provisoire."
+        )
     if payload.new_password == payload.current_password:
         raise HTTPException(422, "Le nouveau mot de passe doit être différent de l'ancien.")
     taken = (
@@ -510,8 +512,12 @@ def complete_first_login(
     # on se reconnecte avec les nouveaux identifiants.
     session_store.revoke_all_sessions(current_user.id)
     audit_service.record(
-        db, "auth.credentials_initialized", actor=current_user, target=current_user.username,
-        detail={"username": {"from": previous, "to": current_user.username}}, request=request,
+        db,
+        "auth.credentials_initialized",
+        actor=current_user,
+        target=current_user.username,
+        detail={"username": {"from": previous, "to": current_user.username}},
+        request=request,
     )
 
 
@@ -525,9 +531,12 @@ def revoke_user_sessions(
     session_store.revoke_all_sessions(user_id)
     target = db.get(User, user_id)
     audit_service.record(
-        db, "auth.sessions_revoked", actor=admin,
+        db,
+        "auth.sessions_revoked",
+        actor=admin,
         target=target.username if target is not None else None,
-        detail={"user_id": user_id}, request=request,
+        detail={"user_id": user_id},
+        request=request,
     )
 
 
@@ -587,8 +596,10 @@ def request_password_reset(
 
     user = auth_service.find_for_email_reset(db, identifier)
     audit_service.record(
-        db, "auth.password_reset_requested",
-        actor=user, target=user.username if user else None,
+        db,
+        "auth.password_reset_requested",
+        actor=user,
+        target=user.username if user else None,
         detail={"account_found": bool(user), "has_email": bool(user and user.email)},
         request=request,
     )
@@ -649,10 +660,15 @@ def confirm_password_reset(
 
         background.add_task(
             notification_service.send_password_changed_email,
-            user.email, user.full_name or user.username,
+            user.email,
+            user.full_name or user.username,
         )
     audit_service.record(
-        db, "auth.password_reset_completed", actor=user, target=user.username, request=request,
+        db,
+        "auth.password_reset_completed",
+        actor=user,
+        target=user.username,
+        request=request,
     )
 
 
@@ -731,7 +747,10 @@ def confirm_pin_reset(
     if not eligible or user is None:
         _record_failure(scopes)
         audit_service.record(
-            db, "auth.pin_reset_failed", actor=user, target=user.username if user else None,
+            db,
+            "auth.pin_reset_failed",
+            actor=user,
+            target=user.username if user else None,
             request=request,
         )
         raise HTTPException(
@@ -745,7 +764,11 @@ def confirm_pin_reset(
             raise
         _record_failure(scopes)
         audit_service.record(
-            db, "auth.pin_reset_failed", actor=user, target=user.username, request=request,
+            db,
+            "auth.pin_reset_failed",
+            actor=user,
+            target=user.username,
+            request=request,
         )
         raise
 
@@ -757,5 +780,9 @@ def confirm_pin_reset(
         user.full_name or user.username,
     )
     audit_service.record(
-        db, "auth.pin_reset_completed", actor=user, target=user.username, request=request,
+        db,
+        "auth.pin_reset_completed",
+        actor=user,
+        target=user.username,
+        request=request,
     )

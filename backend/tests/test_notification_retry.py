@@ -4,7 +4,7 @@ Avant : le verrou anti-doublon était pris avant l'envoi, et un envoi échoué
 n'était jamais retenté — un serveur SMTP en panne pendant une panne critique
 et personne n'était prévenu. Ces tests fixent le nouveau contrat.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine
@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 from app.models import AlertNotified, NotificationLog, NotificationRetry
 from app.services import notification_service as ns
 
-T0 = datetime(2026, 10, 29, 8, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 10, 29, 8, 0, tzinfo=UTC)
 
 
 class _Smtp:

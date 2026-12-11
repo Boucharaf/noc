@@ -20,9 +20,7 @@ Rien de ceci n'est dans git, volontairement.
 | Le document de l'agence *« informations essentielles par profil »* | Le besoin métier d'origine (quatre niveaux de lecture) | Racine du dépôt |
 | Les contacts côté agence : administrateurs des outils, équipe sécurité | Droits d'accès, validation des connecteurs | — |
 
-> Les commits `2d1131d` et `8fdf1d9` de l'historique contiennent des
-> identifiants de production (Zabbix, iTop). Vérifier auprès de l'agence
-> qu'ils ont bien été **changés** ([chapitre 10](10-etat-du-projet.md)).
+
 
 ## 2. Remettre un poste en marche
 

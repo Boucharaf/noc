@@ -23,7 +23,7 @@ import argparse
 import asyncio
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from . import config
 
@@ -108,19 +108,18 @@ async def preview(now: datetime) -> list[tuple[str, int, int]]:
     """(table, lignes, lignes qui seraient supprimées), sans rien supprimer."""
     bounds = limits(now)
     rows = []
-    async with await _connect() as conn:
-        async with conn.cursor() as cur:
-            for table, (_variable, column, condition, _minimum) in RULES.items():
-                await cur.execute(f"SELECT count(*) FROM {table}")  # noqa: S608
-                total = (await cur.fetchone())[0]
-                due = 0
-                if table in bounds:
-                    await cur.execute(
-                        f"SELECT count(*) FROM {table} "  # noqa: S608
-                        f"WHERE {column} < %s AND {condition}", (bounds[table],),
-                    )
-                    due = (await cur.fetchone())[0]
-                rows.append((table, total, due))
+    async with await _connect() as conn, conn.cursor() as cur:
+        for table, (_variable, column, condition, _minimum) in RULES.items():
+            await cur.execute(f"SELECT count(*) FROM {table}")  # noqa: S608
+            total = (await cur.fetchone())[0]
+            due = 0
+            if table in bounds:
+                await cur.execute(
+                    f"SELECT count(*) FROM {table} "  # noqa: S608
+                    f"WHERE {column} < %s AND {condition}", (bounds[table],),
+                )
+                due = (await cur.fetchone())[0]
+            rows.append((table, total, due))
     return rows
 
 
@@ -129,7 +128,7 @@ def main() -> None:
     parser.add_argument("command", choices=["preview"])
     parser.parse_args()
     print(f"Purge {'activée' if config.RETENTION_ENABLED else 'désactivée'}")
-    for table, total, due in asyncio.run(preview(datetime.now(timezone.utc))):
+    for table, total, due in asyncio.run(preview(datetime.now(UTC))):
         print(f"{table:26} {total:>10} ligne(s)  {due:>10} à supprimer")
 
 

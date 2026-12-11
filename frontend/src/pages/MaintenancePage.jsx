@@ -11,7 +11,7 @@ import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { pluralS, dateTime, duration, num, MISSING } from "../lib/format";
 import { CHANGE_STATUS, changeStatusMeta } from "../lib/itop";
 import { useMaintenanceWindows } from "../hooks/queries";
-import { scopeLabel, useScopeStore } from "../store/scope";
+import useNow from "../hooks/useNow";
 
 /**
  * Maintenances planifiées — lues dans iTop et Zabbix, en LECTURE SEULE.
@@ -46,7 +46,7 @@ const SOURCE = { change: "Changement iTop", maintenance: "Maintenance Zabbix" };
  * de dates.
  */
 function MaintenanceTimeline({ windows }) {
-  const now = Date.now();
+  const now = useNow();
   const day = 86400_000;
   const starts = windows.map((w) => Date.parse(w.start)).filter(Number.isFinite);
   const ends = windows.map((w) => (w.end ? Date.parse(w.end) : now + 2 * day)).filter(Number.isFinite);
@@ -101,9 +101,9 @@ function MaintenanceTimeline({ windows }) {
                     : { left: `calc(${x(end)} + 2px)` }
                 }
               >
-                {w.kind === "change" && w.ref ? `${w.ref} · ` : ""}
+                {w.kind === "change" && w.ref ? `${w.ref}, ` : ""}
                 {w.title}
-                {w.nodes_total ? ` · ${num(w.nodes_total)} équip.` : ""}
+                {w.nodes_total ? `, ${num(w.nodes_total)} équip.` : ""}
               </span>
             </li>
           );
@@ -115,7 +115,6 @@ function MaintenanceTimeline({ windows }) {
 
 export default function MaintenancePage() {
   const [params, setParams] = useSearchParams();
-  const scope = useScopeStore();
   const filter = params.get("vue") || "all";
   const search = params.get("q") || "";
   const query = useMaintenanceWindows(filter);
@@ -156,8 +155,8 @@ export default function MaintenancePage() {
           <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
             {SOURCE[w.kind] ?? w.tool}
             {w.kind === "change" && w.ref ? ` ${w.ref}` : ""}
-            {w.change_type ? ` · ${w.change_type.replace("Change", "")}` : ""}
-            {w.outage === true ? " · avec interruption de service" : ""}
+            {w.change_type ? `, ${w.change_type.replace("Change", "")}` : ""}
+            {w.outage === true ? ", avec interruption de service" : ""}
           </span>
         </span>
       ),
@@ -209,7 +208,7 @@ export default function MaintenancePage() {
             {w.nodes_total > 3 && ` + ${num(w.nodes_total - 3)}`}
             {w.sites?.length > 0 && (
               <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-                {w.sites.slice(0, 3).join(" · ")}
+                {w.sites.slice(0, 3).join(", ")}
                 {w.sites.length > 3 ? " …" : ""}
               </span>
             )}
@@ -227,21 +226,21 @@ export default function MaintenancePage() {
       header: "Responsable",
       width: 150,
       render: (w) =>
-        [w.agent, w.team].filter(Boolean).join(" · ") || <span style={{ color: "var(--ink-3)" }}>Non affectée</span>,
+        [w.agent, w.team].filter(Boolean).join(", ") || <span style={{ color: "var(--ink-3)" }}>Non affectée</span>,
     },
   ];
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <PageHeader
         title="Maintenances planifiées"
-        subtitle={`Changements iTop et maintenances Zabbix — ${scopeLabel(scope)}`}
+        subtitle="Changements iTop et maintenances Zabbix"
         actions={
           <Segmented ariaLabel="Fenêtre" options={SCOPES} value={filter} onChange={(v) => setParam("vue", v, "all")} />
         }
       />
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Stat query={query}
           label="En cours"
           value={num(data?.counts?.active)}
@@ -257,13 +256,13 @@ export default function MaintenancePage() {
       </div>
 
       {rows.length > 0 && (
-        <Panel scope={{ period: "live" }} title="Frise" subtitle="trait rouge : maintenant · bord pointillé : fin non bornée">
+        <Panel scope={{ period: "live" }} title="Frise" subtitle="trait rouge : maintenant, bord pointillé : fin non bornée">
           <MaintenanceTimeline windows={rows} />
         </Panel>
       )}
 
       <Panel scope={{ period: "live" }} title="Fenêtres" flush>
-        <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
+        <div className="px-(--card-pad-x) py-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>

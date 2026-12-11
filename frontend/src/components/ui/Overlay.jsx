@@ -1,32 +1,107 @@
 import { LogOut, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * Fermeture au clavier (Échap) et blocage du défilement de fond.
- *
- * Le blocage du scroll n'est pas cosmétique : sans lui, la molette au
- * dessus du tiroir fait défiler la liste d'incidents en dessous, et
- * l'opérateur perd la ligne qu'il était en train de traiter.
+ * Fenêtres ouvertes, de la plus ancienne à la plus récente. Une fenêtre peut
+ * s'ouvrir au-dessus d'une autre (la carte d'un site depuis le tiroir d'une
+ * alerte) : seule la dernière répond au clavier, sans quoi Échap fermait la
+ * carte ET le tiroir.
  */
-function useDismiss(open, onClose) {
+const openOverlays = [];
+
+const FOCUSABLE = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+/** Tab et Maj+Tab tournent dans la fenêtre au lieu de passer dessous. */
+function trapTab(event, panel) {
+  const items = [...panel.querySelectorAll(FOCUSABLE)].filter(
+    (element) => element.getClientRects().length > 0,
+  );
+  if (!items.length) {
+    event.preventDefault();
+    panel.focus();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  const outside = !panel.contains(active) || active === panel;
+  if (event.shiftKey && (active === first || outside)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || outside)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+/**
+ * Comportement commun des fenêtres (AM-26) :
+ *
+ * · Échap ferme la fenêtre du dessus, et elle seule ;
+ * · le focus entre dans la fenêtre à l'ouverture (sauf si un champ
+ *   `autoFocus` l'a déjà pris), y reste, et revient à l'élément d'origine
+ *   à la fermeture : l'opérateur au clavier retrouve la ligne qu'il
+ *   traitait ;
+ * · le défilement de fond est bloqué. Ce n'est pas cosmétique : sans lui,
+ *   la molette au-dessus du tiroir fait défiler la liste d'incidents en
+ *   dessous, et l'opérateur perd la ligne qu'il était en train de traiter.
+ *
+ * `onClose` est lu dans une ref : les écrans le passent en fonction
+ * fléchée, et en faire une dépendance relançait l'effet à chaque rendu,
+ * ce qui remettait la fenêtre en haut de la pile et lui rendait le focus.
+ */
+function useOverlay(open, onClose) {
+  const panelRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   useEffect(() => {
     if (!open) return undefined;
+    const token = {};
+    openOverlays.push(token);
+    const isTop = () => openOverlays[openOverlays.length - 1] === token;
+
+    const previousFocus = document.activeElement;
+    const panel = panelRef.current;
+    if (panel && !panel.contains(document.activeElement)) panel.focus();
+
     const onKeyDown = (event) => {
-      if (event.key === "Escape") onClose?.();
+      if (!isTop()) return;
+      if (event.key === "Escape") {
+        onCloseRef.current?.();
+      } else if (event.key === "Tab" && panel) {
+        trapTab(event, panel);
+      }
     };
     document.addEventListener("keydown", onKeyDown);
-    const previous = document.body.style.overflow;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previousOverflow;
+      openOverlays.splice(openOverlays.indexOf(token), 1);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
+
+  return panelRef;
 }
 
 export function Modal({ open, onClose, title, subtitle, children, footer, width = 480, centered = false }) {
-  useDismiss(open, onClose);
+  const panelRef = useOverlay(open, onClose);
   if (!open) return null;
 
   return createPortal(
@@ -40,8 +115,10 @@ export function Modal({ open, onClose, title, subtitle, children, footer, width 
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className="panel w-full my-auto"
-        style={{ maxWidth: width, boxShadow: "0 20px 60px rgba(0,0,0,.5)" }}
+        style={{ maxWidth: width, boxShadow: "0 20px 60px rgba(0,0,0,.5)", outline: "none" }}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -119,7 +196,7 @@ export function ConfirmModal({ open, onClose, onConfirm, title, children, pendin
  * reconstruire son contexte de filtre au retour.
  */
 export function Drawer({ open, onClose, title, subtitle, badge, children, footer, width = 560 }) {
-  useDismiss(open, onClose);
+  const panelRef = useOverlay(open, onClose);
   if (!open) return null;
 
   return createPortal(
@@ -131,8 +208,11 @@ export function Drawer({ open, onClose, title, subtitle, badge, children, footer
       }}
     >
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         className="h-full flex flex-col"
         style={{
+          outline: "none",
           width: "100%",
           maxWidth: width,
           background: "var(--surface)",

@@ -26,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from integrations.base import SourceClient, ToolUnavailable, _safe_error
 from integrations.config import build_client
@@ -156,8 +156,8 @@ async def fetch_series(
             raise HistoryUnavailable(tool, "la source a renvoyé une valeur métrique non finie")
         at = point.at
         if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
-        serialised.append({"at": at.astimezone(timezone.utc).isoformat(), "value": point.value})
+            at = at.replace(tzinfo=UTC)
+        serialised.append({"at": at.astimezone(UTC).isoformat(), "value": point.value})
     await store.set_history(fingerprint, serialised, _cache_ttl(start, end))
     logger.info(
         "Historique %s/%s/%s : %d point(s) lus chez la source",
@@ -238,7 +238,7 @@ async def fetch_node_latest(node: dict) -> dict:
             return {
                 "latest": {
                     metric: {
-                        "time": point.at.astimezone(timezone.utc).isoformat(),
+                        "time": point.at.astimezone(UTC).isoformat(),
                         "value": point.value,
                     }
                     for metric, point in points.items()
@@ -257,7 +257,7 @@ def resolve_window(period: str | None, start: datetime | None,
     opérateurs — deux bornes saisies à la main ne tomberaient jamais dans le
     même seau.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if start and end:
         return start, end
 

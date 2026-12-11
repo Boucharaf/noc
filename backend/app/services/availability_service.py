@@ -42,9 +42,10 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from collector import downtime as source_downtime
+from integrations import formulas
 from sqlalchemy import func, or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -67,7 +68,6 @@ from app.models import (
     NocAssetSource,
 )
 from app.services import live_service
-from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +82,13 @@ class HistoryUnavailable(RuntimeError):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _end(row, now: datetime) -> datetime:
@@ -659,7 +659,7 @@ def daily(db: Session, lo: datetime, hi: datetime, region=None, province=None, s
             cursor, stop = clipped
             while cursor < stop:
                 midnight = datetime.combine(
-                    cursor.date() + timedelta(days=1), datetime.min.time(), timezone.utc
+                    cursor.date() + timedelta(days=1), datetime.min.time(), UTC
                 )
                 part = min(midnight, stop)
                 bucket = days.setdefault(cursor.date().isoformat(), [0.0, 0.0])

@@ -29,7 +29,7 @@ function Section({ title, aside, children }) {
     <section className="mb-3">
       <div className="flex items-center gap-2 mb-1">
         <h3
-          className="text-[12px] font-semibold uppercase tracking-[0.07em]"
+          className="text-[12px] font-semibold"
           style={{ color: "var(--ink-3)" }}
         >
           {title}
@@ -170,7 +170,7 @@ export default function AlertDrawer({ alertKey, open, onClose }) {
                       <li key={`${action.at}-${index}`}>
                         <span className="text-[12px] num" style={{ color: "var(--ink-3)" }}>
                           {dateTime(action.at)}
-                          {action.user ? ` · ${action.user}` : ""}
+                          {action.user ? `, ${action.user}` : ""}
                         </span>
                         <span className="block whitespace-pre-wrap">{action.message}</span>
                       </li>

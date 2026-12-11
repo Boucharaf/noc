@@ -28,8 +28,8 @@ from app.models.operations import (
     NotificationRetry,
     PushSubscription,
     ReportSnapshot,
-    TicketLink,
     SlaTarget,
+    TicketLink,
     User,
 )
 

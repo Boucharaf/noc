@@ -19,11 +19,12 @@ D'où trois règles suivies partout dans ce module :
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+from integrations import formulas
 
 from app.core.config import COLLECT_INTERVAL_S, COLLECT_SLOW_INTERVAL_S, COLLECT_SLOW_TOOLS
 from app.services import live_service, node_service
-from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -42,15 +43,21 @@ def _freshness(checked_at: str | None, tool: str | None = None) -> tuple[float |
     except (TypeError, ValueError):
         return None, True
     if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
-    age = (datetime.now(timezone.utc) - at).total_seconds()
+        at = at.replace(tzinfo=UTC)
+    age = (datetime.now(UTC) - at).total_seconds()
     interval = COLLECT_SLOW_INTERVAL_S if tool in COLLECT_SLOW_TOOLS else COLLECT_INTERVAL_S
     return age, age > interval * 2
 
 
 # Indicateurs qui dépendent de chaque source : affichés sur Collecte ETL et
 # repris par le bandeau. Seule table de la plateforme.
-_STATES_KPI = ("États du parc", "Équipements hors service", "Disponibilité", "Alertes", "Santé réseau")
+_STATES_KPI = (
+    "États du parc",
+    "Équipements hors service",
+    "Disponibilité",
+    "Alertes",
+    "Santé réseau",
+)
 _MEASURES_KPI = ("Latence", "Perte de paquets", "Débits", "CPU / mémoire / disque")
 KPI_BY_TOOL: dict[str, tuple[str, ...]] = {
     "zabbix": _STATES_KPI + _MEASURES_KPI + ("Maintenances",),
@@ -59,8 +66,12 @@ KPI_BY_TOOL: dict[str, tuple[str, ...]] = {
     "nagios": _STATES_KPI,
     "nsp": _STATES_KPI,
     "itop": (
-        "Incidents", "SLA", "Maintenances", "Interventions",
-        "Couverture CMDB", "Santé réseau (part incidents)",
+        "Incidents",
+        "SLA",
+        "Maintenances",
+        "Interventions",
+        "Couverture CMDB",
+        "Santé réseau (part incidents)",
     ),
 }
 
@@ -104,8 +115,8 @@ def _age_s(stamp: str | None) -> float | None:
         at = datetime.fromisoformat(stamp)
     except (TypeError, ValueError):
         return None
-    at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-    return max(0.0, (datetime.now(timezone.utc) - at).total_seconds())
+    at = at if at.tzinfo else at.replace(tzinfo=UTC)
+    return max(0.0, (datetime.now(UTC) - at).total_seconds())
 
 
 async def _nodes_by_tool() -> dict[str, int] | None:
@@ -163,13 +174,14 @@ async def status(role: str | None = None) -> dict:
                 "data_age_s": _age_s(last_success),
                 "freshness": formulas.freshness(
                     _age_s(last_success),
-                    COLLECT_SLOW_INTERVAL_S if tool["tool"] in COLLECT_SLOW_TOOLS
+                    COLLECT_SLOW_INTERVAL_S
+                    if tool["tool"] in COLLECT_SLOW_TOOLS
                     else COLLECT_INTERVAL_S,
                 ),
                 # Équipements de l'instantané que cette source décrit.
-                "nb_nodes": None if by_tool is None else by_tool.get(
-                    tool["tool"], 0 if state in ("ok", "no_data") else None
-                ),
+                "nb_nodes": None
+                if by_tool is None
+                else by_tool.get(tool["tool"], 0 if state in ("ok", "no_data") else None),
                 "nb_metrics": tool.get("metrics"),
                 "checked_at": tool.get("checked_at"),
                 # Source arrêtée : joignable, mais sans donnée depuis cette date.
@@ -253,8 +265,11 @@ async def merge_report() -> dict:
             for item in merge.get("single_source", [])
         ],
         "single_source_total": next(
-            (row["nodes"] for row in await node_service.coverage_by_tool()
-             if row["tool"] == "_single_source"),
+            (
+                row["nodes"]
+                for row in await node_service.coverage_by_tool()
+                if row["tool"] == "_single_source"
+            ),
             0,
         ),
         "orphan_alerts": meta.get("orphan_alerts", 0),

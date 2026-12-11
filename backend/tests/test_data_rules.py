@@ -1,21 +1,21 @@
 """Règles de données de l'agence : une donnée absente n'est ni zéro, ni normale,
 ni une panne ; l'état d'une source est unique ; les secrets restent secrets."""
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-
-from app.services import interop_service, kpi_service, live_service
 from collector.cycle import run_cycle
 from collector.merge import attach_alerts, merge_nodes
 from integrations.base import ToolUnavailable, _safe_error
 from integrations.centreon import _last_check
-from integrations.models import Alert, Node
 from integrations.formulas import confirmed_state, freshness, in_service_pct, measure_interval_s
+from integrations.models import Alert, Node
 from integrations.zabbix import _host_state
+
+from app.services import interop_service, kpi_service, live_service
 from tests.fakes import FakeSource, MemoryStore
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 OLD = NOW - timedelta(hours=3)
 
 
@@ -305,25 +305,40 @@ def test_known_model_families(model, expected):
 def test_model_completes_a_missing_type_but_never_contradicts_one():
     nodes, _ = _curated(
         node(ref="1", name="abc", details={"inventory": {"model": "WS-C3850-48P-S"}}),
-        node(ref="2", name="def", node_type="Server", details={"inventory": {"model": "WS-C3850-48P-S"}}),
+        node(
+            ref="2",
+            name="def",
+            node_type="Server",
+            details={"inventory": {"model": "WS-C3850-48P-S"}},
+        ),
     )
     by_ref = {n.sources["zabbix"]: n for n in nodes}
     assert (by_ref["1"].node_type, by_ref["1"].role, by_ref["1"].node_type_inferred) == (
-        "Équipement réseau", "Commutateur", True)
+        "Équipement réseau",
+        "Commutateur",
+        True,
+    )
     assert (by_ref["2"].node_type, by_ref["2"].role) == ("Serveur", None)
 
 
 def test_inventory_is_normalized_in_french_with_distinct_model_and_role():
     nodes, _ = _curated(
-        node(ref="1", name="PA-RTR-01", node_type="host",
-             details={"inventory": {"model": "Cisco ISR 4331"}}),
+        node(
+            ref="1",
+            name="PA-RTR-01",
+            node_type="host",
+            details={"inventory": {"model": "Cisco ISR 4331"}},
+        ),
         node(ref="2", name="SRV-WEB", node_type="7750 SR-7"),
         node(ref="3", name="PA2BONI", node_type=None),
     )
     by_ref = {n.sources["zabbix"]: n for n in nodes}
     # Type « host » + nom SITE-RTR-NN : routeur, modèle lu dans l'inventaire.
     assert (by_ref["1"].node_type, by_ref["1"].role, by_ref["1"].model) == (
-        "Équipement réseau", "Routeur", "Cisco ISR 4331")
+        "Équipement réseau",
+        "Routeur",
+        "Cisco ISR 4331",
+    )
     assert (by_ref["2"].node_type, by_ref["2"].model) == ("Équipement réseau", "7750 SR-7")
     # Rien de publié : rien d'inventé.
     assert (by_ref["3"].node_type, by_ref["3"].role, by_ref["3"].model) == (None, None, None)
@@ -332,7 +347,8 @@ def test_inventory_is_normalized_in_french_with_distinct_model_and_role():
 def test_declared_type_wins_and_inferred_type_is_flagged():
     nodes, _ = _curated(
         node(ref="1", details={"inventory": {"type": "Pare-feu"}}),
-        node(ref="2", name="PA-SW-02"), node(ref="3", name="PA-SW-03", node_type="Server"),
+        node(ref="2", name="PA-SW-02"),
+        node(ref="3", name="PA-SW-03", node_type="Server"),
     )
     got = {n.sources["zabbix"]: (n.node_type, n.role, n.node_type_inferred) for n in nodes}
     # Normalisé en français (INC-33) : la catégorie en type, le détail en rôle.
@@ -345,6 +361,7 @@ def test_declared_type_wins_and_inferred_type_is_flagged():
 
 def test_previous_period_is_the_adjacent_window_on_the_same_sample(monkeypatch):
     from app.services import history_service, metrics_service
+
     calls = []
 
     async def series(item, metric, start, end):
@@ -355,8 +372,9 @@ def test_previous_period_is_the_adjacent_window_on_the_same_sample(monkeypatch):
     monkeypatch.setattr(history_service, "fetch_node_series", series)
     nodes = [{"id": str(i), "sources": {"zabbix": str(i)}} for i in range(20)]
     for previous in (False, True):
-        asyncio.run(metrics_service.network_series(
-            "latency_ms", "24h", 5, nodes=nodes, previous=previous))
+        asyncio.run(
+            metrics_service.network_series("latency_ms", "24h", 5, nodes=nodes, previous=previous)
+        )
     now, before = calls[:5], calls[5:]
     assert [c[0] for c in now] == [c[0] for c in before]
     assert before[0][2] - before[0][1] == now[0][2] - now[0][1]
@@ -364,8 +382,9 @@ def test_previous_period_is_the_adjacent_window_on_the_same_sample(monkeypatch):
 
 
 # -- fraîcheur en intervalles réels (KPI-17, KPI-27) ---------------------------
-@pytest.mark.parametrize("intervals, level", [(1, "fresh"), (2, "fresh"), (2.1, "late"),
-                                              (5, "late"), (5.1, "expired")])
+@pytest.mark.parametrize(
+    "intervals, level", [(1, "fresh"), (2, "fresh"), (2.1, "late"), (5, "late"), (5.1, "expired")]
+)
 def test_freshness_thresholds(intervals, level):
     assert freshness(intervals * 600, 600) == level
     assert freshness(None, 600) == "never"
@@ -374,38 +393,62 @@ def test_freshness_thresholds(intervals, level):
 def test_freshness_follows_the_real_check_period(monkeypatch):
     monkeypatch.setenv("COLLECT_INTERVAL_S", "60")
     seen = NOW - timedelta(minutes=20)
-    assert confirmed_state("up", seen, 60) == "silent"     # contrôlé chaque minute
-    assert confirmed_state("up", seen, 3600) == "up"       # contrôlé chaque heure
-    assert measure_interval_s(10) == 60                    # jamais moins que la collecte
+    assert confirmed_state("up", seen, 60) == "silent"  # contrôlé chaque minute
+    assert confirmed_state("up", seen, 3600) == "up"  # contrôlé chaque heure
+    assert measure_interval_s(10) == 60  # jamais moins que la collecte
 
 
 def test_zabbix_delay_is_read():
     from integrations.zabbix import _delay_s
+
     assert [_delay_s(x) for x in ("30s", "1m", "2h", "60", "1m;30s/1-5,9:00-18:00")] == [
-        30, 60, 7200, 60, 60]
+        30,
+        60,
+        7200,
+        60,
+        60,
+    ]
     assert [_delay_s(x) for x in ("0", "{$DELAY}", None, "")] == [None] * 4
 
 
 # -- une seule formule, les mêmes nombres partout ------------------------------
 def test_every_aggregate_gives_the_same_in_service_rate():
-    from app.services.geo_service import kpis
-    from app.services.node_service import supervision_coverage
     from collector.trend import _STATES, sample
 
+    from app.services.geo_service import kpis
+    from app.services.node_service import supervision_coverage
+
     states = ["up"] * 6 + ["degraded"] * 2 + ["down"] * 2 + ["unknown"] * 5 + ["maintenance"] * 3
-    nodes = [{"id": str(i), "name": f"n{i}", "site": "S", "organisation": "O", "state": s,
-              "sources": {"zabbix": str(i)}} for i, s in enumerate(states)]
+    nodes = [
+        {
+            "id": str(i),
+            "name": f"n{i}",
+            "site": "S",
+            "organisation": "O",
+            "state": s,
+            "sources": {"zabbix": str(i)},
+        }
+        for i, s in enumerate(states)
+    ]
     fleet = asyncio.run(live_service.fleet_summary(nodes, []))
     site = asyncio.run(live_service.sites_summary(nodes, []))[0]
     org = asyncio.run(live_service.summarise_organisations(nodes))[0]
     area = kpis(nodes, [], [])
-    merged, _ = merge_nodes([node(ref=str(i), name=f"n{i}", state=s)
-                             for i, s in enumerate(states)])
+    merged, _ = merge_nodes([node(ref=str(i), name=f"n{i}", state=s) for i, s in enumerate(states)])
     point = sample(merged, [], set(), NOW)["g"]
-    assert {fleet["fleet_availability_pct"], site["availability_pct"], org["availability_pct"],
-            area["availability_pct"], point["av"]} == {60.0}
-    assert {fleet["nodes_unsupervised"], site["unsupervised"], org["unsupervised"],
-            area["unsupervised"]} == {5}
+    assert {
+        fleet["fleet_availability_pct"],
+        site["availability_pct"],
+        org["availability_pct"],
+        area["availability_pct"],
+        point["av"],
+    } == {60.0}
+    assert {
+        fleet["nodes_unsupervised"],
+        site["unsupervised"],
+        org["unsupervised"],
+        area["unsupervised"],
+    } == {5}
     coverage = asyncio.run(supervision_coverage(nodes))
     assert (coverage["monitored_assets"], coverage["coverage_pct"]) == (10, 66.7)
     assert in_service_pct({"unknown": 4}) is None and "unk" in _STATES.values()
@@ -418,8 +461,7 @@ def test_stalled_collector_makes_every_state_unknown(monkeypatch):
     stamp = {"at": NOW}
 
     async def read(key):
-        return fleet if key == live_service.KEY_NODES else {
-            "collected_at": stamp["at"].isoformat()}
+        return fleet if key == live_service.KEY_NODES else {"collected_at": stamp["at"].isoformat()}
 
     monkeypatch.setattr(live_service, "_read_cached", read)
     assert asyncio.run(live_service.get_nodes()) is fleet
@@ -431,24 +473,54 @@ def test_stalled_collector_makes_every_state_unknown(monkeypatch):
 
 def test_month_trend_and_ranking_share_the_journal(monkeypatch):
     from types import SimpleNamespace as Row
+
     from app.services import availability_service as av
-    lo = datetime(2026, 10, 1, tzinfo=timezone.utc)
+
+    lo = datetime(2026, 10, 1, tzinfo=UTC)
     rows = [
-        Row(started_at=lo, ended_at=lo + timedelta(hours=36), last_seen_at=None, state="up",
-            node_id="a", name="a", site="S", region=None, province=None),
-        Row(started_at=lo + timedelta(hours=36), ended_at=lo + timedelta(hours=48),
-            last_seen_at=None, state="down", node_id="a", name="a", site="S", region=None,
-            province=None),
-        Row(started_at=lo + timedelta(hours=48), ended_at=lo + timedelta(hours=96),
-            last_seen_at=None, state="unknown", node_id="a", name="a", site="S", region=None,
-            province=None),
+        Row(
+            started_at=lo,
+            ended_at=lo + timedelta(hours=36),
+            last_seen_at=None,
+            state="up",
+            node_id="a",
+            name="a",
+            site="S",
+            region=None,
+            province=None,
+        ),
+        Row(
+            started_at=lo + timedelta(hours=36),
+            ended_at=lo + timedelta(hours=48),
+            last_seen_at=None,
+            state="down",
+            node_id="a",
+            name="a",
+            site="S",
+            region=None,
+            province=None,
+        ),
+        Row(
+            started_at=lo + timedelta(hours=48),
+            ended_at=lo + timedelta(hours=96),
+            last_seen_at=None,
+            state="unknown",
+            node_id="a",
+            name="a",
+            site="S",
+            region=None,
+            province=None,
+        ),
     ]
-    monkeypatch.setattr(av, "_subjects",
-                        lambda *a, **k: ({"a": (rows, av.OBSERVATION, None)}, None))
+    monkeypatch.setattr(
+        av, "_subjects", lambda *a, **k: ({"a": (rows, av.OBSERVATION, None)}, None)
+    )
     hi = lo + timedelta(days=4)
     days = av.daily(None, lo, hi)
     assert {d: v["availability_pct"] for d, v in days.items()} == {
-        "2026-10-01": 100.0, "2026-10-02": 50.0}      # non supervisé : aucun jour inventé
+        "2026-10-01": 100.0,
+        "2026-10-02": 50.0,
+    }  # non supervisé : aucun jour inventé
     ranking = av.ranking(None, start=lo, end=hi)
     assert ranking["average_pct"] == 75.0 == av.by_site(None, lo, hi)["S"]
     assert ranking["basis"]["start"] == lo.isoformat() and ranking["basis"]["computed_at"]
@@ -457,11 +529,19 @@ def test_month_trend_and_ranking_share_the_journal(monkeypatch):
 # -- référentiel des KPI ----------------------------------------------------------
 def test_catalog_has_the_29_kpis_with_a_complete_sheet():
     from app.services.kpi_catalog import CATALOG, EVALUATORS
+
     assert [k["id"] for k in CATALOG] == [f"KPI-{i:02d}" for i in range(1, 30)]
     assert set(EVALUATORS) == {k["id"] for k in CATALOG}
     for kpi in CATALOG:
-        for field in ("definition", "formula", "unit", "source", "frequency", "screen",
-                      "thresholds"):
+        for field in (
+            "definition",
+            "formula",
+            "unit",
+            "source",
+            "frequency",
+            "screen",
+            "thresholds",
+        ):
             assert kpi[field], (kpi["id"], field)
         assert kpi["thresholds_status"].startswith("proposition")
 
@@ -475,8 +555,9 @@ def test_uncomputable_kpis_say_what_is_missing_and_never_show_a_value(monkeypatc
     monkeypatch.setattr(kpi_catalog.geo_service, "scoped", no_snapshot)
     monkeypatch.setattr(kpi_catalog.kpi_service, "live_summary", no_snapshot)
     monkeypatch.setattr(live_service, "snapshot_age_s", no_snapshot)
-    result = asyncio.run(kpi_catalog.evaluate(None, {}, 24, ["KPI-02", "KPI-04", "KPI-17",
-                                                             "KPI-23", "KPI-25"]))
+    result = asyncio.run(
+        kpi_catalog.evaluate(None, {}, 24, ["KPI-02", "KPI-04", "KPI-17", "KPI-23", "KPI-25"])
+    )
     for kpi in result["kpis"]:
         assert kpi["status"] == "unavailable" and kpi["value"] is None
         assert kpi["missing"] and kpi["missing_source"]
@@ -488,22 +569,34 @@ def test_uncomputable_kpis_say_what_is_missing_and_never_show_a_value(monkeypatc
 
 def test_ack_rate_counts_only_dated_acknowledgements():
     from types import SimpleNamespace as R
+
     from app.services import availability_service as av
 
     t = NOW - timedelta(hours=2)
-    rows = [R(node_id="a", opened_at=t, acknowledged_at=t + timedelta(minutes=5), acknowledged=True),
-            R(node_id="a", opened_at=t, acknowledged_at=t + timedelta(hours=1), acknowledged=True),
-            R(node_id="a", opened_at=t, acknowledged_at=None, acknowledged=False),
-            R(node_id="a", opened_at=t, acknowledged_at=None, acknowledged=True)]
+    rows = [
+        R(node_id="a", opened_at=t, acknowledged_at=t + timedelta(minutes=5), acknowledged=True),
+        R(node_id="a", opened_at=t, acknowledged_at=t + timedelta(hours=1), acknowledged=True),
+        R(node_id="a", opened_at=t, acknowledged_at=None, acknowledged=False),
+        R(node_id="a", opened_at=t, acknowledged_at=None, acknowledged=True),
+    ]
 
     class Q:
-        def __init__(self, *a): pass
-        def filter(self, *a): return self
-        def all(self): return rows
+        def __init__(self, *a):
+            pass
+
+        def filter(self, *a):
+            return self
+
+        def all(self):
+            return rows
 
     db = type("Db", (), {"query": lambda self, *a: Q()})()
     assert av.ack_rate(db, t - timedelta(hours=1), NOW) == {
-        "critical": 3, "acknowledged": 1, "undated": 1, "rate_pct": 33.3}
+        "critical": 3,
+        "acknowledged": 1,
+        "undated": 1,
+        "rate_pct": 33.3,
+    }
     assert av.alerts_opened(db, t, NOW, exclude={"a"})["count"] == 0
 
 

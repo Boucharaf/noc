@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .base import SourceClient, ToolUnavailable
@@ -120,6 +120,14 @@ _WORKORDER_FIELDS = (
     "agent_id_friendlyname,start_date,end_date,description"
 )
 _WORKORDER_MINIMAL_FIELDS = "name,status,ticket_id,start_date,end_date"
+# Contacts d'un lieu (fiche site, AM-15) : les personnes dont iTop déclare le
+# lieu de rattachement. `function` et `mobile_phone` manquent sur certains
+# modèles de données personnalisés : repli sur le socle.
+_PERSON_FIELDS = (
+    "first_name,name,function,email,phone,mobile_phone,"
+    "org_id_friendlyname,location_id_friendlyname"
+)
+_PERSON_MINIMAL_FIELDS = "first_name,name,email,phone,location_id_friendlyname"
 # Fenêtre des changements et ordres de travail CLOS encore montrés.
 _RECENT_DAYS = 30
 
@@ -229,7 +237,6 @@ class ITopClient(SourceClient):
             # iTop ne publie pas sa version par l'API REST ; la renseigner à
             # partir d'une constante serait mentir si l'instance était mise à
             # jour sans qu'on le sache.
-            return None
 
         return await self._health(probe)
 
@@ -460,7 +467,11 @@ class ITopClient(SourceClient):
             try:
                 return await self._get_all(
                     "core/get",
-                    {"class": cls, "key": f"SELECT {cls} WHERE {condition}", "output_fields": fields},
+                    {
+                        "class": cls,
+                        "key": f"SELECT {cls} WHERE {condition}",
+                        "output_fields": fields,
+                    },
                 )
             except ToolUnavailable as exc:
                 if self._is_unknown_class(exc):
@@ -473,9 +484,9 @@ class ITopClient(SourceClient):
         return None
 
     def _recent_bound(self) -> str:
-        from datetime import timedelta, timezone
+        from datetime import timedelta
 
-        bound = datetime.now(timezone.utc) - timedelta(days=_RECENT_DAYS)
+        bound = datetime.now(UTC) - timedelta(days=_RECENT_DAYS)
         return f"{bound.astimezone(self.tz):%Y-%m-%d %H:%M:%S}"
 
     @staticmethod
@@ -519,23 +530,65 @@ class ITopClient(SourceClient):
             if start is None or status in CHANGE_DROPPED_STATES:
                 continue
             outage = str(f.get("outage") or "").lower()
-            windows.append({
-                "key": f"itop:change:{obj.get('key') or key}",
-                "tool": self.name,
-                "kind": "change",
-                "ref": f.get("ref") or None,
-                "title": f.get("title") or "(sans objet)",
-                "status": status,
-                "change_type": f.get("finalclass") or None,
-                "start": start,
-                "end": self._iso(f.get("end_date")),
-                "outage": True if outage == "yes" else False if outage == "no" else None,
-                "organisation": f.get("org_id_friendlyname") or None,
-                "agent": f.get("agent_id_friendlyname") or None,
-                "team": f.get("team_id_friendlyname") or None,
-                "cis": self._cis(f),
-            })
+            windows.append(
+                {
+                    "key": f"itop:change:{obj.get('key') or key}",
+                    "tool": self.name,
+                    "kind": "change",
+                    "ref": f.get("ref") or None,
+                    "title": f.get("title") or "(sans objet)",
+                    "status": status,
+                    "change_type": f.get("finalclass") or None,
+                    "start": start,
+                    "end": self._iso(f.get("end_date")),
+                    "outage": True if outage == "yes" else False if outage == "no" else None,
+                    "organisation": f.get("org_id_friendlyname") or None,
+                    "agent": f.get("agent_id_friendlyname") or None,
+                    "team": f.get("team_id_friendlyname") or None,
+                    "cis": self._cis(f),
+                }
+            )
         return windows
+
+    async def fetch_site_contacts(self) -> list[dict]:
+        """Personnes actives rattachées à un lieu iTop (contacts du site).
+
+        Le lieu est lu par son nom, celui qu'iTop donne aussi aux CI du lieu
+        (`location_id_friendlyname`) : c'est par lui que le collecteur relie
+        chaque contact aux équipements du site."""
+        result = await self._get_optional(
+            "Person",
+            "location_id != 0 AND status = 'active'",
+            (_PERSON_FIELDS, _PERSON_MINIMAL_FIELDS),
+        )
+        if result is None:
+            return []
+        contacts = []
+        for key, obj in self._objects(result, "core/get").items():
+            f = obj.get("fields") or {}
+            location = (f.get("location_id_friendlyname") or "").strip()
+            name = " ".join(
+                part.strip()
+                for part in (f.get("first_name"), f.get("name"))
+                if part and part.strip()
+            )
+            if not location or not name:
+                continue
+            contacts.append(
+                {
+                    "key": f"itop:person:{obj.get('key') or key}",
+                    "tool": self.name,
+                    "location": location,
+                    "name": name,
+                    "function": f.get("function") or None,
+                    "organisation": f.get("org_id_friendlyname") or None,
+                    "email": f.get("email") or None,
+                    "phone": f.get("phone") or None,
+                    "mobile": f.get("mobile_phone") or None,
+                }
+            )
+        contacts.sort(key=lambda c: (c["location"].casefold(), c["name"].casefold()))
+        return contacts
 
     async def fetch_work_orders(self) -> list[dict]:
         """Ordres de travail iTop ouverts, et clos depuis moins de 30 jours,
@@ -549,11 +602,13 @@ class ITopClient(SourceClient):
         if result is None:
             return []
         objects = self._objects(result, "core/get")
-        ticket_ids = sorted({
-            str((obj.get("fields") or {}).get("ticket_id"))
-            for obj in objects.values()
-            if str((obj.get("fields") or {}).get("ticket_id") or "0") not in ("", "0")
-        })
+        ticket_ids = sorted(
+            {
+                str((obj.get("fields") or {}).get("ticket_id"))
+                for obj in objects.values()
+                if str((obj.get("fields") or {}).get("ticket_id") or "0") not in ("", "0")
+            }
+        )
         tickets: dict[str, dict] = {}
         if ticket_ids:
             found = await self._get_optional(
@@ -574,23 +629,29 @@ class ITopClient(SourceClient):
         for key, obj in objects.items():
             f = obj.get("fields") or {}
             ticket = tickets.get(str(f.get("ticket_id") or ""))
-            orders.append({
-                "key": f"itop:workorder:{obj.get('key') or key}",
-                "ref": f.get("name") or None,
-                "title": f.get("name") or "(sans objet)",
-                "status": str(f.get("status") or "").lower() or None,
-                "start": self._iso(f.get("start_date")),
-                "end": self._iso(f.get("end_date")),
-                "team": f.get("team_id_friendlyname") or None,
-                "agent": f.get("agent_id_friendlyname") or None,
-                "description": f.get("description") or None,
-                "ticket": (
-                    {k: v for k, v in ticket.items() if k != "cis"}
-                    if ticket
-                    else ({"ref": f.get("ticket_id_friendlyname")} if f.get("ticket_id_friendlyname") else None)
-                ),
-                "cis": ticket["cis"] if ticket else [],
-            })
+            orders.append(
+                {
+                    "key": f"itop:workorder:{obj.get('key') or key}",
+                    "ref": f.get("name") or None,
+                    "title": f.get("name") or "(sans objet)",
+                    "status": str(f.get("status") or "").lower() or None,
+                    "start": self._iso(f.get("start_date")),
+                    "end": self._iso(f.get("end_date")),
+                    "team": f.get("team_id_friendlyname") or None,
+                    "agent": f.get("agent_id_friendlyname") or None,
+                    "description": f.get("description") or None,
+                    "ticket": (
+                        {k: v for k, v in ticket.items() if k != "cis"}
+                        if ticket
+                        else (
+                            {"ref": f.get("ticket_id_friendlyname")}
+                            if f.get("ticket_id_friendlyname")
+                            else None
+                        )
+                    ),
+                    "cis": ticket["cis"] if ticket else [],
+                }
+            )
         return orders
 
     async def fetch_alerts(self) -> list[Alert]:
@@ -625,10 +686,21 @@ class ITopClient(SourceClient):
                         details={
                             key: ticket[key]
                             for key in (
-                                "class", "status", "priority", "urgency", "impact",
-                                "organisation", "caller", "agent", "team",
-                                "assignment_date", "resolution_date", "last_update",
-                                "cis", "zbx_event", "itop_sla",
+                                "class",
+                                "status",
+                                "priority",
+                                "urgency",
+                                "impact",
+                                "organisation",
+                                "caller",
+                                "agent",
+                                "team",
+                                "assignment_date",
+                                "resolution_date",
+                                "last_update",
+                                "cis",
+                                "zbx_event",
+                                "itop_sla",
                             )
                         },
                     )
@@ -692,13 +764,15 @@ class ITopClient(SourceClient):
             at = sql_to_dt(fields.get("date"), self.tz)
             if at is None:
                 continue
-            changes.append({
-                "ticket_id": str(fields.get("objkey") or ""),
-                "class": fields.get("objclass"),
-                "from": str(fields.get("oldvalue") or "").lower() or None,
-                "to": str(fields.get("newvalue") or "").lower() or None,
-                "at": at,
-            })
+            changes.append(
+                {
+                    "ticket_id": str(fields.get("objkey") or ""),
+                    "class": fields.get("objclass"),
+                    "from": str(fields.get("oldvalue") or "").lower() or None,
+                    "to": str(fields.get("newvalue") or "").lower() or None,
+                    "at": at,
+                }
+            )
         changes.sort(key=lambda change: change["at"])
         return changes
 

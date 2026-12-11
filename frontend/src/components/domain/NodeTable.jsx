@@ -19,12 +19,18 @@ import { nodeTypeInfo, nodeTypeLabel, thresholdColor, toolLabel } from "../../li
  * de 6 h). Une case vide y signifie « métrique non collectée pour cet
  * équipement » ; la colonne « Vu » dit quand un outil l'a observé pour la
  * dernière fois, et l'état « Inconnu » qu'aucune observation n'est récente.
+ *
+ * Largeur : le tableau tient dans sa carte, sans défilement horizontal.
+ * Faute de place, « Modèle » passe sous le type, CPU et RAM se regroupent
+ * dans une seule colonne, « Supervisé par » se retire (une absence de
+ * source reste signalée sous le nom), puis pertes, latence et type ;
+ * « Site » passe en dernier sous le nom. La fiche équipement garde tout.
  */
-function MetricCell({ value, metricType, formatter, showBar = false }) {
+function MetricCell({ value, metricType, formatter, showBar = false, label }) {
   if (value === null || value === undefined) {
     return (
       <span className="text-[12px]" style={{ color: "var(--ink-3)" }} title="Mesure non publiée par les outils pour cet équipement">
-        non collecté
+        {label ? `${label} non collecté` : "non collecté"}
       </span>
     );
   }
@@ -49,7 +55,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
     {
       key: "state",
       header: "État",
-      width: compact ? 24 : 116,
+      width: compact ? 24 : 104,
       sortKey: compact ? undefined : "state",
       render: (row) =>
         compact ? (
@@ -61,15 +67,25 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
     {
       key: "name",
       header: "Équipement",
-      width: compact ? undefined : 210,
+      width: compact ? undefined : 170,
+      wrap: true,
       sortKey: compact ? undefined : "name",
-      render: (row) => (
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="truncate font-medium">{row.name}</span>
+      render: (row, _index, { hidden }) => (
+        <div className="min-w-0">
+          <span className="font-medium">{row.name}</span>
           {row.ip_address && !compact && (
-            <span className="mono-xs" style={{ color: "var(--ink-3)" }}>
-              {row.ip_address}
+            <span className="cell-sub mono-xs">{row.ip_address}</span>
+          )}
+          {hidden.has("type") && (
+            <span className="cell-sub">{nodeTypeLabel(row.node_type) || MISSING.notProvided}</span>
+          )}
+          {hidden.has("locality") && (
+            <span className="cell-sub" title={row.region ?? undefined}>
+              {row.locality || MISSING.notProvided}
             </span>
+          )}
+          {hidden.has("tools") && !row.source_tools?.length && (
+            <span className="cell-sub" style={{ color: "var(--sev-medium)" }}>aucune source</span>
           )}
         </div>
       ),
@@ -77,7 +93,9 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
     {
       key: "locality",
       header: "Site",
-      width: 140,
+      width: 120,
+      wrap: true,
+      hideBelow: compact ? undefined : 600,
       sortKey: compact ? undefined : "locality",
       render: (row) => (
         <span style={{ color: "var(--ink-2)" }} title={row.region ?? undefined}>
@@ -93,8 +111,10 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
     columns.push({
       key: "type",
       header: "Type",
-      width: 120,
-      render: (row) => (
+      width: 110,
+      wrap: true,
+      hideBelow: 760,
+      render: (row, _index, { hidden }) => (
         <span
           style={{ color: "var(--ink-3)" }}
           title={row.node_type_inferred ? "Déduit du nom de l'équipement, non déclaré dans un outil" : undefined}
@@ -106,6 +126,9 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
               {row.role}
             </span>
           )}
+          {hidden.has("model") && (row.model ?? nodeTypeInfo(row.node_type).model) && (
+            <span className="cell-sub">{row.model ?? nodeTypeInfo(row.node_type).model}</span>
+          )}
         </span>
       ),
     });
@@ -113,6 +136,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
       key: "model",
       header: "Modèle",
       width: 120,
+      hideBelow: 1560,
       render: (row) => {
         const model = row.model ?? nodeTypeInfo(row.node_type).model;
         return (
@@ -125,10 +149,12 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
     columns.push({
       key: "tools",
       header: "Supervisé par",
-      width: 140,
+      width: 130,
+      wrap: true,
+      hideBelow: 1420,
       render: (row) =>
         row.source_tools?.length ? (
-          <span className="mono-xs truncate-cell" style={{ color: "var(--ink-3)" }}>
+          <span className="mono-xs" style={{ color: "var(--ink-3)" }}>
             {row.source_tools.map(toolLabel).join(", ")}
           </span>
         ) : (
@@ -159,6 +185,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
       key: "latency",
       header: "Latence",
       width: 76,
+      hideBelow: compact ? undefined : 820,
       align: "right",
       mono: true,
       render: (row) => (
@@ -173,6 +200,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
       key: "loss",
       header: "Pertes",
       width: 70,
+      hideBelow: compact ? undefined : 900,
       align: "right",
       mono: true,
       render: (row) => (
@@ -191,6 +219,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
         key: "cpu",
         header: "CPU",
         width: 84,
+        hideBelow: 1260,
         align: "right",
         mono: true,
         render: (row) => (
@@ -206,6 +235,7 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
         key: "ram",
         header: "RAM",
         width: 84,
+        hideBelow: 1260,
         align: "right",
         mono: true,
         render: (row) => (
@@ -215,6 +245,22 @@ export default function NodeTable({ nodes, sort, onSort, selectedId, onSelect, v
             formatter={(v) => pct(v, 0)}
             showBar
           />
+        ),
+      },
+      {
+        // Repli des deux colonnes précédentes quand la carte est étroite.
+        key: "cpu_ram",
+        header: "CPU · RAM",
+        width: 84,
+        align: "right",
+        mono: true,
+        showBelow: 1260,
+        hideBelow: 960,
+        render: (row) => (
+          <div className="flex flex-col gap-0.5">
+            <MetricCell value={row.cpu_pct} metricType="cpu_pct" label="CPU" formatter={(v) => `CPU ${pct(v, 0)}`} />
+            <MetricCell value={row.ram_pct} metricType="ram_pct" label="RAM" formatter={(v) => `RAM ${pct(v, 0)}`} />
+          </div>
         ),
       },
     );

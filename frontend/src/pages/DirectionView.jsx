@@ -1,21 +1,7 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Download,
-  Gauge,
-} from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 
-import { DashboardSummary } from "../components/domain/FleetInsights";
-import {
-  CauseList,
-  IncidentScorecard,
-  OrganisationTable,
-  RecurrentTable,
-  TopSitesTable,
-} from "../components/domain/IncidentInsights";
-import KpiRow from "../components/domain/KpiRow";
+import StatusBulletin from "../components/domain/StatusBulletin";
 import Panel from "../components/ui/Panel";
 import { Meter } from "../components/ui/Stat";
 import TerritoryMap from "../components/domain/TerritoryMap";
@@ -25,15 +11,15 @@ import { Notice } from "../components/ui/Controls";
 import { PageHeader } from "../components/layout/TopBar";
 import { QueryBoundary, SkeletonRows } from "../components/ui/States";
 import { rowKeyHandler } from "../lib/a11y";
-import { NodeStateBadge, SeverityBadge } from "../components/ui/Badge";
-import { pluralS, plural, decimal, duration, monthLabel, num, pct, availabilityPct } from "../lib/format";
+import { NodeStateBadge } from "../components/ui/Badge";
+import { pluralS, plural, decimal, monthLabel, num, pct, availabilityPct } from "../lib/format";
 import { LEVEL, localityKey } from "../lib/locality";
 import { fleetColor, THRESHOLDS } from "../lib/vocabulary";
 import { errorMessage } from "../api/client";
 import { report } from "../api/noc";
 import { saveBlob } from "../lib/download";
 import { usePeriodStore, useWindowStore, windowDays, windowLabel } from "../store/ui";
-import { scopeLabel, useScopeStore } from "../store/scope";
+import { useScopeStore } from "../store/scope";
 import { usePermission } from "../hooks/useSession";
 import { PERMISSIONS } from "../lib/permissions";
 import {
@@ -41,7 +27,6 @@ import {
   useIncidentKpis,
   useItopIncidents,
   useKpiTrend,
-  useOrganisations,
   useOverview,
   useSlaIncidents,
 } from "../hooks/queries";
@@ -52,16 +37,16 @@ import Term from "../components/ui/Term";
  *
  * Organisée pour être LUE EN UNE MINUTE, de haut en bas :
  *
- *   1. Quatre réponses : le réseau marche-t-il ? combien d'incidents ?
- *      tenons-nous nos engagements ? qu'est-ce qui est en panne ?
- *      Chaque carte dit son verdict en mots, pas seulement en chiffres.
- *   2. Où : la carte et le classement des régions, cliquables jusqu'au
- *      site puis à l'équipement.
- *   3. Ce qui demande une décision : des points d'attention rédigés.
- *   4. L'évolution et le détail des engagements.
- *   5. La grille « KPI incidents » du document de l'agence (cible, réel,
- *      statut), puis qui souffre : organisations, sites, équipements
- *      récurrents, causes.
+ *   1. Le bulletin d'état : verdict en mots, puis les six indicateurs clés.
+ *   2. Où, et quoi faire : la carte et les points à traiter, rédigés.
+ *   3. Qui souffre : le classement des zones et la disponibilité
+ *      quotidienne.
+ *
+ * Le détail des incidents (gravité, causes, grille de l'agence,
+ * organisations, sites, équipements récurrents) sert au pilotage de
+ * l'exploitation : il est dans la salle de supervision du Chef NOC
+ * (onglet « Analyse des incidents », components/domain/IncidentAnalysis.jsx),
+ * atteinte par un lien en bas.
  *
  * Tout suit le périmètre de la barre commune : choisir une région montre
  * ses provinces, une province ses sites, un site ses équipements.
@@ -141,7 +126,7 @@ function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, p
     .slice(0, 2)) {
     insights.push({
       tone: "warning",
-      text: `SLA — ${row.name} : ${pct(row.compliance_pct, 1)} de respect (${num(row.breached)} dépassement${pluralS(row.breached)}).`,
+      text: `SLA de ${row.name} : ${pct(row.compliance_pct, 1)} de respect (${num(row.breached)} dépassement${pluralS(row.breached)}).`,
       to: "/sla",
     });
   }
@@ -158,10 +143,12 @@ function buildInsights({ overview, breakdown, sla, level, kpis, openIncidents, p
   return insights;
 }
 
+// Une pastille de couleur par ligne, pas une icône : la couleur porte la
+// gravité, le texte porte le reste.
 const TONE = {
-  critical: { color: "var(--sev-critical)", icon: AlertTriangle },
-  warning: { color: "var(--sev-medium)", icon: AlertTriangle },
-  info: { color: "var(--accent-ink)", icon: Gauge },
+  critical: { color: "var(--sev-critical)" },
+  warning: { color: "var(--sev-medium)" },
+  info: { color: "var(--accent-ink)" },
 };
 
 function RankingTable({ rows, level, slaByName, onSelect }) {
@@ -204,7 +191,7 @@ function RankingTable({ rows, level, slaByName, onSelect }) {
                 </span>
                 {level !== "node" && (
                   <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-                    {plural(row.nodes, "équipement")}{row.sites != null ? ` · ${plural(row.sites, "site")}` : ""}
+                    {plural(row.nodes, "équipement")}{row.sites != null ? `, ${plural(row.sites, "site")}` : ""}
                   </span>
                 )}
               </td>
@@ -263,13 +250,11 @@ export default function DirectionView() {
   const kpis = useIncidentKpis({ days });
   // Compteurs seuls : la liste n'est pas affichée ici.
   const openIncidents = useItopIncidents({ limit: 1 });
-  const organisations = useOrganisations();
 
   const [downloadError, setDownloadError] = useState(null);
   const [downloading, setDownloading] = useState(null);
 
   const o = overview.data;
-  const slaTotals = sla.data?.totals;
 
   const slaByName = useMemo(() => {
     const index = new Map();
@@ -289,11 +274,6 @@ export default function DirectionView() {
     period,
   });
   const trendData = (trend.data ?? []).filter((point) => point.availability_pct != null);
-  const causeItems = (kpis.data?.causes ?? []).slice(0, 6);
-  const orgRows = (organisations.data ?? []).slice(0, 12);
-  const recurrentRows = kpis.data?.recurrent ?? [];
-  const topSites = kpis.data?.top_sites ?? [];
-  const severityRows = sla.data?.by_severity ?? [];
   const showTrend = national && trendData.length > 1;
 
   const drill = (row) => {
@@ -318,18 +298,18 @@ export default function DirectionView() {
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <PageHeader
         title="Pilotage du réseau"
-        subtitle={`${scopeLabel(scope)} · état à l'instant, engagements sur ${period}`}
+        subtitle={`État à l'instant, engagements sur ${period}`}
         actions={
           canDownload && (
             <div className="flex items-center gap-1">
               <span className="text-[12px] mr-1" style={{ color: "var(--ink-3)" }}>
-                Rapport {monthLabel(month, year)}
+                Rapport de {monthLabel(month, year)}
               </span>
               <button type="button" className="btn btn-sm" disabled={downloading !== null} onClick={() => download("pdf")}>
-                <Download size={13} /> {downloading === "pdf" ? "Génération…" : "PDF"}
+                {downloading === "pdf" ? "Génération…" : "PDF"}
               </button>
               <button type="button" className="btn btn-sm" disabled={downloading !== null} onClick={() => download("docx")}>
                 {downloading === "docx" ? "Génération…" : "Word"}
@@ -338,8 +318,6 @@ export default function DirectionView() {
           )
         }
       />
-
-      <DashboardSummary />
 
       {downloading && (
         <Notice tone="info">
@@ -353,96 +331,72 @@ export default function DirectionView() {
         </Notice>
       )}
 
-      {/* Z2 — les 6 indicateurs clés, communs aux quatre tableaux de bord
-          (AM-02, AM-03, AM-04) : Santé réseau en tête, sur fond marine. */}
-      <KpiRow />
+      {/* Le bulletin d'état : verdict, constats, puis les six indicateurs
+          clés (AM-02, AM-03, AM-04). Seul élément mis en avant de l'écran. */}
+      <StatusBulletin />
 
-      {/* Z3 — ce qui demande une décision, et l'évolution */}
-      <div className="grid grid-cols-12 gap-3.5 items-stretch">
-        <Panel scope={{ period: "window" }}
-          title="Points d'attention"
-          className={`col-span-12 ${showTrend ? "xl:col-span-5" : ""}`}
+      {/* Où, et quoi faire : la carte prend la place, la liste des points
+          à traiter l'accompagne. */}
+      <div className="grid grid-cols-12 gap-3 items-stretch">
+        <Panel
+          scope={{ period: "live" }}
+          title={level === "region" ? "Parc en service par région" : "Carte du réseau"}
+          className="col-span-12 xl:col-span-7"
+          flush
         >
+          <TerritoryMap level={level} rows={breakdown.data?.rows} region={scope.region} onSelect={drill} height={380} />
+        </Panel>
+
+        <Panel title="À traiter" className="col-span-12 xl:col-span-5">
           {overview.isLoading || breakdown.isLoading ? (
             <SkeletonRows rows={3} columns={1} />
           ) : overview.isError || breakdown.isError ? (
-            // Sans données, « aucun point d'attention » se lirait « tout va bien ».
-            <p className="text-[12.5px]" style={{ color: "var(--sev-medium)" }}>
-              Points d'attention indisponibles : l'état du réseau n'a pas pu être lu.
+            <p className="text-[13px]" style={{ color: "var(--sev-medium)" }}>
+              Points à traiter indisponibles : l'état du réseau n'a pas pu être lu. Ils
+              s'afficheront à la prochaine actualisation.
             </p>
           ) : insights.length === 0 ? (
-            <p className="text-[12.5px] flex items-center gap-2" style={{ color: "var(--state-up)" }}>
-              <CheckCircle2 size={15} /> Aucun point d'attention : disponibilité, incidents et engagements sont
-              dans les objectifs.
+            <p className="text-[13px]" style={{ color: "var(--ink-2)" }}>
+              Rien à traiter : disponibilité, incidents et engagements sont dans les objectifs.
             </p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="attention-list">
               {insights.map((item, index) => {
-                const tone = TONE[item.tone];
-                const Icon = tone.icon;
                 const clickable = Boolean(item.to || item.row);
                 return (
                   <li key={index}>
-                    <button
-                      type="button"
-                      disabled={!clickable}
-                      onClick={() => (item.row ? drill(item.row) : navigate(item.to))}
-                      className="w-full text-left flex items-start gap-2 text-[12.5px]"
-                      style={{ cursor: clickable ? "pointer" : "default" }}
-                    >
-                      <Icon size={14} style={{ color: tone.color, flexShrink: 0, marginTop: 2 }} />
-                      <span className={clickable ? "hover:underline" : ""}>{item.text}</span>
-                    </button>
+                    <span
+                      className="dot shrink-0"
+                      style={{ background: TONE[item.tone].color }}
+                      aria-hidden="true"
+                    />
+                    {clickable ? (
+                      <button
+                        type="button"
+                        onClick={() => (item.row ? drill(item.row) : navigate(item.to))}
+                        className="attention-link"
+                      >
+                        {item.text}
+                      </button>
+                    ) : (
+                      <span>{item.text}</span>
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
         </Panel>
-
-        {showTrend && (
-          <Panel
-            title={`Évolution · ${period}`}
-            scope={{ period: "window", territorial: true }}
-            subtitle="disponibilité moyenne quotidienne du réseau"
-            className="col-span-12 xl:col-span-7"
-          >
-            <LineChart
-                exportName={`evolution-disponibilite-${days}j`}
-              height={170}
-              labels={trendData.map((point) => point.label)}
-              targetLine={THRESHOLDS.access[0]}
-              valueFormatter={(value) => `${decimal(value, 1)} %`}
-              series={[
-                {
-                  label: "Disponibilité",
-                  data: trendData.map((point) => point.availability_pct),
-                  color: "var(--accent)",
-                  fill: true,
-                },
-              ]}
-            />
-          </Panel>
-        )}
       </div>
 
-      {/* Où — carte et classement, cliquables jusqu'au site */}
-      <div className="grid grid-cols-12 gap-3.5 items-stretch">
-        <Panel scope={{ period: "live" }}
-          title={level === "region" ? "Parc en service par région" : `Carte — ${scopeLabel(scope)}`}
-          subtitle="clic pour descendre"
-          className="col-span-12 xl:col-span-6"
-          flush
-        >
-          <TerritoryMap level={level} rows={breakdown.data?.rows} region={scope.region} onSelect={drill} height={360} />
-        </Panel>
-
-        <Panel scope={{ period: "live" }}
-          title={`Classement — ${LEVEL[level]?.plural ?? ""}`}
-          subtitle="les plus en difficulté d'abord"
-          className="col-span-12 xl:col-span-6"
+      <div className="grid grid-cols-12 gap-3 items-stretch">
+        <Panel
+          scope={{ period: "live" }}
+          title={`Classement des ${(LEVEL[level]?.plural ?? "zones").toLowerCase()}`}
+          subtitle="les plus en difficulté en tête"
+          className={`col-span-12 ${showTrend ? "xl:col-span-7" : ""}`}
           to="/territoire"
-          toLabel="Explorer"
+          toLabel="Explorer le territoire"
           flush
         >
           <div style={{ maxHeight: 360, overflow: "auto" }}>
@@ -456,128 +410,42 @@ export default function DirectionView() {
             </QueryBoundary>
           </div>
         </Panel>
-      </div>
 
-      {(severityRows.length > 0 || causeItems.length > 0) && (
-        <div className="grid grid-cols-12 gap-3.5">
-          {severityRows.length > 0 && (
-            <Panel scope={{ period: "window" }}
-              title={`Engagements par gravité (${period})`}
-              to="/sla"
-              toLabel="Détail SLA"
-              className={`col-span-12 ${causeItems.length ? "xl:col-span-7" : ""}`}
-              flush
-            >
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    <th style={{ width: 100 }}>Gravité</th>
-                    <th style={{ textAlign: "right" }}>Incidents</th>
-                    <th style={{ textAlign: "right" }}>Résolution moy.</th>
-                    <th style={{ textAlign: "right" }}>Objectif</th>
-                    <th style={{ width: 170 }}>Respect</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {severityRows.map((row) => (
-                    <tr key={row.severity}>
-                      <td>
-                        <SeverityBadge severity={row.severity} />
-                      </td>
-                      <td className="num" style={{ textAlign: "right" }}>{num(row.incidents)}</td>
-                      <td className="num" style={{ textAlign: "right" }}>{duration(row.mttr_minutes)}</td>
-                      <td className="num" style={{ textAlign: "right", color: "var(--ink-3)" }}>
-                        {duration(sla.data.targets?.[row.severity]?.ttr)}
-                      </td>
-                      <td>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1">
-                            <Meter value={row.compliance_pct} color={complianceColor(row.compliance_pct)} />
-                          </div>
-                          <span className="num text-[12px]" style={{ minWidth: 44, color: complianceColor(row.compliance_pct) }}>
-                            {pct(row.compliance_pct, 0)}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
-          )}
-          {causeItems.length > 0 && (
-            <Panel scope={{ period: "window" }}
-              title="Principales causes"
-              subtitle={`code de résolution iTop, ${period}${
-                kpis.data?.without_cause_pct != null
-                  ? ` · ${pct(kpis.data.without_cause_pct, 0)} sans cause`
-                  : ""
-              }`}
-              className={`col-span-12 ${severityRows.length ? "xl:col-span-5" : ""}`}
-            >
-              <CauseList causes={causeItems} />
-            </Panel>
-          )}
-        </div>
-      )}
-
-      {/* 5. Grille de l'agence et organisations */}
-      <div className="grid grid-cols-12 gap-3.5 items-stretch">
-        <Panel scope={{ period: "window" }}
-          title="KPI incidents"
-          subtitle={`grille de l'agence · tickets iTop, ${period} et file en cours`}
-          className={`col-span-12 ${orgRows.length ? "xl:col-span-6" : ""}`}
-          to="/incidents"
-          toLabel="Incidents"
-          flush
-        >
-          <QueryBoundary
-            query={kpis}
-            skeleton={<SkeletonRows rows={8} columns={4} />}
+        {showTrend && (
+          <Panel
+            scope={{ period: "window", territorial: true }}
+            title="Disponibilité quotidienne"
+            className="col-span-12 xl:col-span-5"
           >
-            {(data) => <IncidentScorecard kpis={data} open={openIncidents.data} sla={slaTotals} period={period} />}
-          </QueryBoundary>
-        </Panel>
-        {orgRows.length > 0 && (
-          <Panel scope={{ period: "window" }}
-            title="Parc en service par organisation"
-            subtitle={`ministères et structures (CI iTop) · incidents et SLA sur ${period}`}
-            className="col-span-12 xl:col-span-6"
-            flush
-          >
-            <div style={{ maxHeight: 420, overflow: "auto" }}>
-              <OrganisationTable organisations={orgRows} incidents={kpis.data?.by_organisation} />
-            </div>
+            <LineChart
+              exportName={`evolution-disponibilite-${days}j`}
+              height={220}
+              labels={trendData.map((point) => point.label)}
+              targetLine={THRESHOLDS.access[0]}
+              valueFormatter={(value) => `${decimal(value, 1)} %`}
+              series={[
+                {
+                  label: "Disponibilité",
+                  data: trendData.map((point) => point.availability_pct),
+                  color: "var(--series-1)",
+                },
+              ]}
+            />
           </Panel>
         )}
       </div>
 
-      {(topSites.length > 0 || recurrentRows.length > 0) && (
-        <div className="grid grid-cols-12 gap-3.5 items-stretch">
-          {topSites.length > 0 && (
-            <Panel scope={{ period: "window" }}
-              title="Top 10 des sites les plus incidentés"
-              subtitle={`tickets iTop ouverts sur ${period}`}
-              className={`col-span-12 ${recurrentRows.length ? "xl:col-span-6" : ""}`}
-              to="/territoire"
-              toLabel="Territoire"
-              flush
-            >
-              <TopSitesTable rows={topSites} />
-            </Panel>
-          )}
-          {recurrentRows.length > 0 && (
-            <Panel scope={{ period: "window" }}
-              title="Équipements récurrents"
-              subtitle={`au moins ${kpis.data.recurrent_threshold} tickets sur ${period}`}
-              className={`col-span-12 ${topSites.length ? "xl:col-span-6" : ""}`}
-              flush
-            >
-              <RecurrentTable rows={recurrentRows} />
-            </Panel>
-          )}
-        </div>
-      )}
+      {/* Le détail des incidents (gravité, causes, grille de l'agence,
+          organisations, sites, équipements récurrents) est dans la salle
+          de supervision : la vue Direction s'arrête à la synthèse. */}
+      <p className="text-[13px]" style={{ color: "var(--ink-2)" }}>
+        Le détail des incidents (engagements par gravité, causes, grille des indicateurs,
+        organisations, sites et équipements récurrents) est dans l'onglet{" "}
+        <Link to="/supervision?onglet=analyse" style={{ color: "var(--accent-ink)" }}>
+          Analyse des incidents de la salle de supervision
+        </Link>
+        .
+      </p>
     </div>
   );
 }

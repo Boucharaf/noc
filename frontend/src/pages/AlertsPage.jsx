@@ -141,10 +141,10 @@ export default function AlertsPage() {
   };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Alertes des outils"
-        subtitle="Signaux techniques de Zabbix, Centreon, NetXMS, Nagios et NSP — les incidents sont tenus dans iTop"
+        subtitle="Signaux techniques de Zabbix, Centreon, NetXMS, Nagios et NSP. Les incidents sont suivis dans iTop."
         actions={
           <>
             {activeFilterCount > 0 && (
@@ -209,7 +209,7 @@ export default function AlertsPage() {
         </Notice>
       )}
 
-      <div className="grid grid-cols-12 gap-2 items-stretch">
+      <div className="grid grid-cols-12 gap-3 items-stretch">
         <Panel scope={{ period: "live" }}
           title="Depuis combien de temps durent les alertes en cours ?"
           subtitle="en rouge : la part des alertes critiques"
@@ -260,9 +260,9 @@ export default function AlertsPage() {
         <Panel
           scope={{ period: "live" }}
           title="Par outil"
-          subtitle="alertes actives · clic pour filtrer"
+          subtitle="alertes actives"
           className="col-span-12 xl:col-span-4"
-          bodyClassName="flex flex-col justify-center"
+          bodyClassName="flex flex-col"
         >
           <QueryBoundary query={byTool} compact empty={(d) => !d?.length} emptyMessage="Aucune alerte active">
             {(rows) => {
@@ -304,9 +304,9 @@ export default function AlertsPage() {
           scope={{ period: "window" }}
           subtitle={
             hourTotal
-              ? `${num(hourTotal)} alerte${pluralS(hourTotal)} apparue${pluralS(hourTotal)} sur ${windowLabel(hours)} · ${Math.round(
+              ? `${num(hourTotal)} alerte${pluralS(hourTotal)} apparue${pluralS(hourTotal)} sur ${windowLabel(hours)}, ${Math.round(
                   (100 * offHours) / hourTotal,
-                )} % hors heures ouvrées · survol : nombre par heure (GMT)`
+                )} % hors heures ouvrées, survol : nombre par heure (GMT)`
               : `aucune alerte active apparue sur ${windowLabel(hours)}`
           }
           className="col-span-12"
@@ -328,7 +328,7 @@ export default function AlertsPage() {
         flush
         bodyClassName=""
       >
-        <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
+        <div className="px-(--card-pad-x) py-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>

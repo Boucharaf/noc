@@ -71,7 +71,7 @@ function KpiRow({ totals: loaded, level, count, query }) {
   const totals = loaded ?? {};
   const availability = history.data?.available ? history.data.average_pct : null;
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
       {/* INC-01 : sur la durée (KPI-01) et à l'instant (KPI-02), séparément. */}
       <Stat query={history}
         label="Disponibilité"
@@ -88,7 +88,7 @@ function KpiRow({ totals: loaded, level, count, query }) {
         target={thresholdTarget("fleet")}
         // Base = équipements supervisés ; les non supervisés sont à part (AM-29).
         hint={`${num(totals.up)} / ${num(totals.supervised)} supervisés en service${
-          totals.unsupervised ? ` · ${num(totals.unsupervised)} non supervisé${pluralS(totals.unsupervised)}` : ""
+          totals.unsupervised ? `, ${num(totals.unsupervised)} non supervisé${pluralS(totals.unsupervised)}` : ""
         }`}
         footer={totals.computed_at ? `instantané · calculé le ${dateTime(totals.computed_at)}` : undefined}
       />
@@ -97,7 +97,7 @@ function KpiRow({ totals: loaded, level, count, query }) {
         label="Hors service"
         value={num(totals.down)}
         color={totals.down ? "var(--state-down)" : "var(--state-up)"}
-        hint={`${num(totals.degraded)} perturbés · ${num((totals.unknown ?? 0) + (totals.silent ?? 0))} inconnus`}
+        hint={`${num(totals.degraded)} perturbés, ${num((totals.unknown ?? 0) + (totals.silent ?? 0))} inconnus`}
       />
       <Stat query={query}
         label="Alertes outils"
@@ -110,7 +110,7 @@ function KpiRow({ totals: loaded, level, count, query }) {
         label="Incidents iTop"
         value={num(totals.incidents)}
         color={totals.incidents_critical ? "var(--sev-critical)" : undefined}
-        hint={`${num(totals.incidents_critical)} critiques · ${num(totals.incidents_unassigned)} non affectés`}
+        hint={`${num(totals.incidents_critical)} critiques, ${num(totals.incidents_unassigned)} non affectés`}
         to="/incidents"
       />
       <Stat query={query}
@@ -200,7 +200,7 @@ const NODE_COLUMNS = [
       <span>
         <span className="font-medium">{r.name}</span>
         <span className="block text-[12px] num" style={{ color: "var(--ink-3)" }}>
-          {[r.ip, nodeTypeLabel(r.node_type), r.role, r.model].filter(Boolean).join(" · ")}
+          {[r.ip, nodeTypeLabel(r.node_type), r.role, r.model].filter(Boolean).join(", ")}
         </span>
       </span>
     ),
@@ -235,7 +235,7 @@ function SiteRow({ label, children, missing }) {
       <dd className="min-w-0" style={{ overflowWrap: "anywhere" }}>
         {empty ? (
           <span style={{ color: "var(--ink-3)" }} title={missing}>
-            Non disponible{missing ? ` — ${missing}` : ""}
+            Non disponible{missing ? ` : ${missing}` : ""}
           </span>
         ) : (
           children
@@ -245,11 +245,55 @@ function SiteRow({ label, children, missing }) {
   );
 }
 
+/**
+ * AM-15 : contacts d'intervention qu'iTop rattache au lieu des équipements
+ * du site. Téléphone et courriel cliquables : l'agent les appelle du terrain.
+ */
+function SiteContacts({ contacts, total }) {
+  return (
+    <ul className="space-y-1.5">
+      {contacts.map((contact, index) => {
+        const phones = [contact.mobile, contact.phone].filter(Boolean);
+        return (
+          <li key={`${contact.name}-${index}`}>
+            <span className="font-medium">{contact.name}</span>
+            {(contact.function || contact.organisation) && (
+              <span style={{ color: "var(--ink-3)" }}>
+                {" "}
+                · {[contact.function, contact.organisation].filter(Boolean).join(", ")}
+              </span>
+            )}
+            {(phones.length > 0 || contact.email) && (
+              <span className="block text-[12px]">
+                {phones.map((phone) => (
+                  <a key={phone} href={`tel:${phone.replace(/[^+\d]/g, "")}`} className="hover:underline num mr-2">
+                    {phone}
+                  </a>
+                ))}
+                {contact.email && (
+                  <a href={`mailto:${contact.email}`} className="hover:underline">
+                    {contact.email}
+                  </a>
+                )}
+              </span>
+            )}
+          </li>
+        );
+      })}
+      {total > contacts.length && (
+        <li className="text-[12px]" style={{ color: "var(--ink-3)" }}>
+          Et {num(total - contacts.length)} autre{pluralS(total - contacts.length)} dans iTop.
+        </li>
+      )}
+    </ul>
+  );
+}
+
 function SitePanels({ site }) {
   const detail = useGeoSite(site);
   const data = detail.data;
   return (
-    <div className="grid grid-cols-12 gap-2 items-stretch">
+    <div className="grid grid-cols-12 gap-3 items-stretch">
       <Panel scope={{ period: "live", place: site }} title="Fiche du site" className="col-span-12 lg:col-span-4">
         <QueryBoundary query={detail} compact>
           {() => {
@@ -281,7 +325,7 @@ function SitePanels({ site }) {
                   </SiteRow>
                   <SiteRow label="Équipements">
                     {k.nodes != null &&
-                      `${num(k.nodes)} · ${num(k.down)} hors service${k.maintenance ? ` · ${num(k.maintenance)} en maintenance` : ""}`}
+                      `${num(k.nodes)}, ${num(k.down)} hors service${k.maintenance ? `, ${num(k.maintenance)} en maintenance` : ""}`}
                   </SiteRow>
                   <SiteRow label="Parc en service">{k.availability_pct != null && availabilityPct(k.availability_pct, 1)}</SiteRow>
                   <SiteRow label="Alertes">
@@ -293,7 +337,7 @@ function SitePanels({ site }) {
                       source ne les publie — avec la raison, jamais une estimation. */}
                   {(data.facilities ?? []).map((item) => (
                     <SiteRow key={item.key} label={item.label} missing={item.available ? undefined : item.missing}>
-                      {item.value}
+                      {Array.isArray(item.value) ? <SiteContacts contacts={item.value} total={item.total} /> : item.value}
                     </SiteRow>
                   ))}
                 </dl>
@@ -311,7 +355,7 @@ function SitePanels({ site }) {
                   <SeverityBadge severity={incident.severity} short />
                   <span className="min-w-0">
                     <Link to={`/incidents?id=${encodeURIComponent(incident.key)}`} className="hover:underline">
-                      {incident.ticket_ref ?? incident.ref} — {incident.message}
+                      {incident.ticket_ref ?? incident.ref} : {incident.message}
                     </Link>
                     <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
                       {smartTime(incident.since)}
@@ -333,7 +377,7 @@ function SitePanels({ site }) {
                   <span className="min-w-0">
                     {alert.message}
                     <span className="block text-[12px]" style={{ color: "var(--ink-3)" }}>
-                      <ToolTag tool={alert.tool} /> · {alert.node_name} · {smartTime(alert.since)}
+                      <ToolTag tool={alert.tool} />, {alert.node_name}, {smartTime(alert.since)}
                     </span>
                   </span>
                 </li>
@@ -377,7 +421,7 @@ export default function TerritoryPage() {
   const slaTotals = sla.data?.totals;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <div className="flex items-center gap-3 flex-wrap">
         <Breadcrumb region={region} province={province} site={site} setPath={setPath} />
         <span className="ml-auto text-[12px]" style={{ color: "var(--ink-3)" }}>
@@ -391,10 +435,10 @@ export default function TerritoryPage() {
 
       <KpiRow totals={data?.totals} level={level} count={data?.rows?.length} query={breakdown} />
 
-      <div className="grid grid-cols-12 gap-2 items-stretch">
+      <div className="grid grid-cols-12 gap-3 items-stretch">
         <Panel scope={{ period: "live" }}
-          title={level === "region" ? "Carte des régions" : `Carte — ${title}`}
-          subtitle={level === "region" ? "couleur = parc en service · clic pour descendre" : undefined}
+          title={level === "region" ? "Carte des régions" : `Carte de ${title}`}
+          subtitle={level === "region" ? "couleur selon le parc en service" : undefined}
           className="col-span-12 xl:col-span-7"
           flush
         >
@@ -408,7 +452,7 @@ export default function TerritoryPage() {
         </Panel>
 
         <Panel scope={{ period: "live" }}
-          title={level === "node" ? `Équipements du site` : `${LEVEL[level].plural} — ${title}`}
+          title={level === "node" ? `Équipements du site` : `${LEVEL[level].plural} de ${title}`}
           subtitle={`${num(data?.rows?.length)} élément${pluralS(data?.rows?.length)}, les plus en souffrance d'abord`}
           className="col-span-12 xl:col-span-5"
           flush
@@ -441,8 +485,8 @@ export default function TerritoryPage() {
           (« — sur 0 incident ») est déjà rappelé en tête de page. */}
       {(sla.isLoading || sla.isError || (sla.data?.rows?.length ?? 0) > 0) && (
       <Panel scope={{ period: "window" }}
-        title={`Respect des SLA des incidents iTop — par ${LEVEL[slaGroup].label.toLowerCase()}`}
-        subtitle={`${hours < 24 ? "24 h" : windowLabel(hours)} · délais de résolution comparés aux objectifs par gravité`}
+        title={`Respect des SLA des incidents iTop par ${LEVEL[slaGroup].label.toLowerCase()}`}
+        subtitle={`${hours < 24 ? "24 h" : windowLabel(hours)}, délais de résolution comparés aux objectifs par gravité`}
         to="/sla"
         toLabel="Écran SLA"
         flush

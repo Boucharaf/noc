@@ -89,7 +89,7 @@ export default function UsersPage() {
   const done = (message) => setFeedback({ tone: "success", message });
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Utilisateurs"
         subtitle="Comptes, rôles et destinataires des alertes"
@@ -106,7 +106,7 @@ export default function UsersPage() {
         </Notice>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {ROLE_ORDER.map((role) => (
           <button
             key={role}
@@ -119,7 +119,7 @@ export default function UsersPage() {
             title={ROLE_DESCRIPTION[role]}
           >
             <div
-              className="text-[12px] uppercase tracking-[0.07em] flex items-center gap-1"
+              className="text-[12px] flex items-center gap-1"
               style={{ color: "var(--ink-3)" }}
             >
               <span className="dot" style={{ background: ROLE_COLOR[role], width: 6, height: 6 }} />
@@ -133,7 +133,7 @@ export default function UsersPage() {
       </div>
 
       <Panel title="Comptes" flush>
-        <div className="p-2 border-b" style={{ borderColor: "var(--border)" }}>
+        <div className="px-(--card-pad-x) py-2 border-b" style={{ borderColor: "var(--border)" }}>
           <Toolbar
             right={
               roleFilter && (
@@ -438,7 +438,7 @@ function EmailAlertsPanel() {
                 </DefRow>
                 <DefRow label="Serveur" mono>
                   {data.smtp_host
-                    ? `${data.smtp_host}:${data.smtp_port} · ${SECURITY_LABEL[data.security]}`
+                    ? `${data.smtp_host}:${data.smtp_port}, ${SECURITY_LABEL[data.security]}`
                     : "Serveur de courriel non configuré"}
                 </DefRow>
                 <DefRow label="Expéditeur" mono>
@@ -779,7 +779,7 @@ function PasswordResetModal({ user, onClose, actions, onDone }) {
       open
       onClose={onClose}
       title="Réinitialiser le mot de passe"
-      subtitle={`${user.full_name || user.username} — mot de passe oublié`}
+      subtitle={`${user.full_name || user.username}, mot de passe oublié`}
       width={400}
       footer={
         <>
@@ -837,7 +837,7 @@ function PinModal({ user, onClose, actions, onDone }) {
       open
       onClose={onClose}
       title="Code PIN"
-      subtitle={`${user.full_name || user.username} — connexion rapide sur console partagée`}
+      subtitle={`${user.full_name || user.username}, connexion rapide sur console partagée`}
       width={380}
       footer={
         <>

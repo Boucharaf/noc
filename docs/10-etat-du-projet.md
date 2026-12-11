@@ -121,8 +121,9 @@ des règles : chapitre 11.
   tickets iTop ; zéro neutre en mode volume ; légende des états au niveau du
   site ; points proches regroupés, couleur du pire membre.
 - **Fiche site** : état général, effectifs, disponibilité, alertes, incidents ;
-  énergie, température, PTP et contacts affichés « Non disponible » avec la
-  raison.
+  contacts d'intervention lus dans iTop (personnes actives rattachées au lieu
+  des équipements, AM-15) ; énergie, température et PTP affichés « Non
+  disponible » avec la raison.
 - **Inventaire** : type (Hôte, Équipement réseau, Serveur, Machine
   virtuelle), rôle et modèle en trois champs ; libellés libres d'iTop et
   familles de modèles reconnus ; le filtre Type propose ces catégories. Sur le

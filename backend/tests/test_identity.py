@@ -1,14 +1,14 @@
 """Identité stable : un équipement garde son identifiant quoi qu'il arrive à ses
 outils, et deux équipements ne sont jamais confondus."""
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from collector import identity
 from collector.identity import Registry, resolve
 from collector.merge import merge_nodes
 from integrations.models import Node
 
-T0 = datetime(2026, 10, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 10, 1, tzinfo=UTC)
 TOOLS = {"zabbix", "centreon", "netxms"}
 
 

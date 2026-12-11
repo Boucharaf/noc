@@ -1,10 +1,10 @@
 import { CalendarRange, History, MapPinned, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import SitePicker from "./SitePicker";
 import { PeriodPicker } from "./TopBar";
-import { SearchField, Segmented } from "../ui/Controls";
+import { DependencyNotice, SearchField, Segmented } from "../ui/Controls";
 import { monthLabel, num } from "../../lib/format";
 import { useGeoOptions } from "../../hooks/queries";
 import { fullScopeLabel, lastScope, restoreLastScope, useScopeStore } from "../../store/scope";
@@ -28,25 +28,49 @@ import { nodeTypeLabel } from "../../lib/vocabulary";
  * Aucun écran n'a plus de filtre ni de période qui lui soit propre ; chaque
  * bloc affiche en pastille ce qui s'applique à lui (ui/ScopePill).
  */
-function Select({ label, value, options, onChange, disabled, disabledHint, width, allLabel, format }) {
+function Select({
+  label, value, options, onChange, disabled, disabledHint, width, allLabel, format,
+  onBlocked, notice, highlight, selectRef,
+}) {
   // Libellé TOUJOURS visible (INC-33) : une liste qui n'affiche que « — »
   // ne dit pas ce qu'elle filtre tant qu'on n'a rien choisi au-dessus.
+  if (disabled) {
+    // Pas de `disabled` natif : un contrôle désactivé ignore le clic, et
+    // l'utilisateur ne saurait pas pourquoi rien ne s'ouvre. Le bouton
+    // explique ce qu'il faut choisir avant (bulle sous la liste).
+    return (
+      <div className="relative flex items-center gap-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
+        <span>{label}</span>
+        <button
+          type="button"
+          className="select text-left truncate"
+          style={{ width, maxWidth: "100%" }}
+          aria-disabled="true"
+          aria-label={`${label} : ${disabledHint}`}
+          onClick={onBlocked}
+        >
+          {disabledHint}
+        </button>
+        <DependencyNotice>{notice}</DependencyNotice>
+      </div>
+    );
+  }
   return (
     <label className="flex items-center gap-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
       <span>{label}</span>
       <select
-        className="select"
+        ref={selectRef}
+        className={`select ${highlight ? "needs-attention" : ""}`}
         style={{ width, maxWidth: "100%" }}
         value={value ?? ""}
-        disabled={disabled}
         onChange={(event) => onChange(event.target.value || null)}
         aria-label={label}
-        title={disabled ? disabledHint : label}
+        title={label}
       >
-        <option value="">{disabled ? disabledHint : allLabel}</option>
+        <option value="">{allLabel}</option>
         {options.map((option) => (
           <option key={option.name} value={option.name}>
-            {format ? format(option.name) : option.name} · {num(option.nodes)} équip.
+            {format ? format(option.name) : option.name}, {num(option.nodes)} équip.
           </option>
         ))}
       </select>
@@ -87,6 +111,32 @@ export default function ScopeBar() {
   const options = useGeoOptions();
 
   const regions = options.data?.regions ?? [];
+
+  // Listes en cascade (région › province › site) : un clic sur une liste
+  // encore inactive affiche ce qu'il faut choisir avant, met en évidence la
+  // liste concernée et y place le curseur. Le message s'efface seul, ou dès
+  // que le choix manquant est fait.
+  const regionRef = useRef(null);
+  const provinceRef = useRef(null);
+  const [blockRequest, setBlockRequest] = useState(null);
+  const block = (on) => {
+    const needs = region ? "province" : "region";
+    const message =
+      on === "province"
+        ? "Choisissez d'abord une région : la liste des provinces en dépend."
+        : needs === "region"
+          ? "Choisissez d'abord une région, puis une province : la liste des sites en dépend."
+          : "Choisissez d'abord une province : la liste des sites en dépend.";
+    setBlockRequest({ on, needs, message, at: Date.now() });
+    (needs === "region" ? regionRef : provinceRef).current?.focus();
+  };
+  useEffect(() => {
+    if (!blockRequest) return undefined;
+    const timer = setTimeout(() => setBlockRequest(null), 5000);
+    return () => clearTimeout(timer);
+  }, [blockRequest]);
+  const blocked =
+    blockRequest && !(blockRequest.needs === "region" ? region : province) ? blockRequest : null;
   const provinces = regions.find((item) => item.name === region)?.provinces ?? [];
   const username = useAuthStore((s) => s.user?.username);
   const filtered = Boolean(region || province || site || organisation || nodeType || search);
@@ -140,6 +190,8 @@ export default function ScopeBar() {
         onChange={setRegion}
         allLabel="Toutes les régions"
         width={190}
+        selectRef={regionRef}
+        highlight={blocked?.needs === "region"}
       />
       <Select
         label="Province"
@@ -150,12 +202,18 @@ export default function ScopeBar() {
         disabledHint="Choisir d'abord une région"
         allLabel="Toutes les provinces"
         width={190}
+        selectRef={provinceRef}
+        highlight={blocked?.needs === "province"}
+        onBlocked={() => block("province")}
+        notice={blocked?.on === "province" ? blocked.message : null}
       />
       <SitePicker
         regions={regions}
         region={region}
         province={province}
         site={site}
+        onBlocked={() => block("site")}
+        notice={blocked?.on === "site" ? blocked.message : null}
         onPick={(item) => setPath({ region: item.region, province: item.province, site: item.site })}
         onClear={() => setSite(null)}
         width={210}
@@ -257,7 +315,7 @@ export default function ScopeBar() {
               <span className="truncate" style={{ color: "var(--accent-ink)", maxWidth: 200 }}>
                 {[organisation, nodeType && nodeTypeLabel(nodeType), search && `« ${search} »`]
                   .filter(Boolean)
-                  .map((part) => ` · ${part}`)
+                  .map((part) => `, ${part}`)
                   .join("")}
               </span>
             )}

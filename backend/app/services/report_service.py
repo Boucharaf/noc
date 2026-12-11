@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -66,8 +66,8 @@ async def collect_report_data(db: Session, month: int, year: int) -> dict:
     """Rassemble les données du rapport depuis les services du dashboard."""
     monthly = kpi_service.monthly_summary(db, year, month)
     period_start, period_end = kpi_service.month_bounds(year, month)
-    start_at = datetime.combine(period_start, datetime.min.time(), tzinfo=timezone.utc)
-    end_at = datetime.combine(period_end, datetime.min.time(), tzinfo=timezone.utc)
+    start_at = datetime.combine(period_start, datetime.min.time(), tzinfo=UTC)
+    end_at = datetime.combine(period_end, datetime.min.time(), tzinfo=UTC)
 
     sla = incidents = None
     itop_error = None
@@ -86,7 +86,7 @@ async def collect_report_data(db: Session, month: int, year: int) -> dict:
 
     return {
         "organisation": REPORT_ORGANISATION,
-        "generated_at": datetime.now(timezone.utc),
+        "generated_at": datetime.now(UTC),
         "period": month_label(month, year),
         "month": month,
         "year": year,
@@ -145,9 +145,15 @@ def incident_rows(data: dict) -> list[list[str]]:
         ["Incidents ouverts dans le mois", _fmt(kpis.get("total"))],
         ["Incidents résolus", _fmt(kpis.get("resolved"))],
         ["Taux de résolution", _pct(kpis.get("resolution_rate_pct"), no_ticket)],
-        ["Délai moyen de prise en charge (MTTO)", _duration(totals.get("mtto_minutes"), no_assigned)],
+        [
+            "Délai moyen de prise en charge (MTTO)",
+            _duration(totals.get("mtto_minutes"), no_assigned),
+        ],
         ["Délai moyen de résolution (MTTR)", _duration(totals.get("mttr_minutes"), no_resolved)],
-        ["Respect des SLA", _pct(totals.get("compliance_pct"), f"{NOT_EVALUABLE} (aucun ticket évalué)")],
+        [
+            "Respect des SLA",
+            _pct(totals.get("compliance_pct"), f"{NOT_EVALUABLE} (aucun ticket évalué)"),
+        ],
         ["Incidents hors délai", _fmt(totals.get("breached"))],
         [
             f"Équipements récurrents (≥ {kpis.get('recurrent_threshold', 3)} tickets)",
@@ -178,7 +184,11 @@ def severity_rows(data: dict) -> list[list[str]]:
 def cause_rows(data: dict) -> list[list[str]]:
     """Section 5 : causes retenues à la clôture des tickets."""
     return [
-        [RESOLUTION_CODES.get(row["cause"], row["cause"]), str(row["count"]), _pct(row["share_pct"])]
+        [
+            RESOLUTION_CODES.get(row["cause"], row["cause"]),
+            str(row["count"]),
+            _pct(row["share_pct"]),
+        ]
         for row in (data["incidents"] or {}).get("causes") or []
     ]
 
@@ -232,12 +242,14 @@ def monthly_rows(data: dict) -> list[list[str]]:
         ("avg_critical", "Alertes critiques (moyenne)", ""),
         ("avg_down", "Équipements en panne (moyenne)", ""),
     ):
-        rows.append([
-            label,
-            _fmt(current.get(key), suffix),
-            _fmt(previous.get(key), suffix),
-            _fmt(delta.get(key), default=NOT_COMPARABLE),
-        ])
+        rows.append(
+            [
+                label,
+                _fmt(current.get(key), suffix),
+                _fmt(previous.get(key), suffix),
+                _fmt(delta.get(key), default=NOT_COMPARABLE),
+            ]
+        )
     return rows
 
 
@@ -247,9 +259,7 @@ def _ensure_output_dir() -> str:
 
 
 def _filename(month: int, year: int, extension: str) -> str:
-    return os.path.join(
-        _ensure_output_dir(), f"rapport-noc-{year}-{month:02d}.{extension}"
-    )
+    return os.path.join(_ensure_output_dir(), f"rapport-noc-{year}-{month:02d}.{extension}")
 
 
 def _fmt(value, suffix: str = "", default: str = NO_DATA) -> str:
@@ -317,14 +327,18 @@ def render_pdf(data: dict, path: str | None = None) -> str:
     _section("1. Indicateurs du mois")
     current = data["monthly"]["current"]
 
-    _row([(80, "Indicateur", "L"), (35, "Mois", "R"), (35, "Précédent", "R"), (40, "Écart", "R")], border=1)
+    _row(
+        [(80, "Indicateur", "L"), (35, "Mois", "R"), (35, "Précédent", "R"), (40, "Écart", "R")],
+        border=1,
+    )
     for label, value, before, change in monthly_rows(data):
         _row([(80, label, "L"), (35, value, "R"), (35, before, "R"), (40, change, "R")])
 
     if not data["monthly"]["reliable"]:
         pdf.set_font(font, "I", 9)
         _line(
-            f"Attention : seulement {current['days_with_data']} jour{'s' if current['days_with_data'] > 1 else ''} de "
+            f"Attention : seulement {current['days_with_data']} "
+            f"jour{'s' if current['days_with_data'] > 1 else ''} de "
             "données sur ce mois. Les moyennes ci-dessus ne sont pas "
             "comparables à celles d'un mois complet.",
             5,
@@ -343,18 +357,38 @@ def render_pdf(data: dict, path: str | None = None) -> str:
     _section("3. Respect des engagements de service")
     rows = severity_rows(data)
     if rows:
-        _row([(30, "Gravité", "L"), (25, "Incidents", "R"), (30, "MTTO", "R"),
-              (30, "MTTR", "R"), (35, "Objectif MTTR", "R"), (30, "Respect", "R")], border=1)
+        _row(
+            [
+                (30, "Gravité", "L"),
+                (25, "Incidents", "R"),
+                (30, "MTTO", "R"),
+                (30, "MTTR", "R"),
+                (35, "Objectif MTTR", "R"),
+                (30, "Respect", "R"),
+            ],
+            border=1,
+        )
         for row in rows:
-            _row(list(zip((30, 25, 30, 30, 35, 30), row, ("L", "R", "R", "R", "R", "R"))))
+            _row(
+                list(
+                    zip((30, 25, 30, 30, 35, 30), row, ("L", "R", "R", "R", "R", "R"), strict=True)
+                )
+            )
     else:
         _line(data["itop_error"] or "Aucun incident iTop sur la période.")
 
     # -- 4. Sites ---------------------------------------------------------
     _section("4. Sites les plus affectés")
     if data["sites"]:
-        _row([(70, "Site", "L"), (40, "Disponibilité", "R"),
-              (40, "Alertes (moy.)", "R"), (40, "En panne (moy.)", "R")], border=1)
+        _row(
+            [
+                (70, "Site", "L"),
+                (40, "Disponibilité", "R"),
+                (40, "Alertes (moy.)", "R"),
+                (40, "En panne (moy.)", "R"),
+            ],
+            border=1,
+        )
         for site in data["sites"]:
             _row(
                 [
@@ -380,10 +414,24 @@ def render_pdf(data: dict, path: str | None = None) -> str:
     _section("6. Dépassements d'objectif")
     rows = breach_rows(data)
     if rows:
-        _row([(25, "Ticket", "L"), (55, "Équipement", "L"), (22, "Gravité", "L"),
-              (30, "Résolution", "R"), (28, "Objectif", "R"), (30, "Dépassement", "R")], border=1)
+        _row(
+            [
+                (25, "Ticket", "L"),
+                (55, "Équipement", "L"),
+                (22, "Gravité", "L"),
+                (30, "Résolution", "R"),
+                (28, "Objectif", "R"),
+                (30, "Dépassement", "R"),
+            ],
+            border=1,
+        )
         for row in rows:
-            _row(list(zip((25, 55, 22, 30, 28, 30), row, ("L", "L", "L", "R", "R", "R"))), 5)
+            _row(
+                list(
+                    zip((25, 55, 22, 30, 28, 30), row, ("L", "L", "L", "R", "R", "R"), strict=True)
+                ),
+                5,
+            )
     else:
         _line(data["itop_error"] or "Aucun dépassement sur la période.")
 
@@ -432,7 +480,8 @@ def render_docx(data: dict) -> str:
     _table(["Indicateur", "Mois", "Précédent", "Écart"], monthly_rows(data))
     if not data["monthly"]["reliable"]:
         warning = document.add_paragraph(
-            f"Attention : seulement {current['days_with_data']} jour{'s' if current['days_with_data'] > 1 else ''} de données "
+            f"Attention : seulement {current['days_with_data']} "
+            f"jour{'s' if current['days_with_data'] > 1 else ''} de données "
             "sur ce mois. Les moyennes ne sont pas comparables à un mois complet."
         )
         warning.runs[0].italic = True

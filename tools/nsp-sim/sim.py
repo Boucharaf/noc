@@ -35,7 +35,7 @@ import os
 import secrets
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
@@ -43,7 +43,7 @@ USER = os.getenv("NSP_SIM_USER", "admin")
 PASSWORD = os.getenv("NSP_SIM_PASSWORD", "NspLab!2026")
 TOKEN_TTL_S = int(os.getenv("NSP_SIM_TOKEN_TTL_S", "3600"))
 SCENARIO = os.getenv("NSP_SIM_SCENARIO", "/app/scenario.json")
-STARTED = datetime.now(timezone.utc)
+STARTED = datetime.now(UTC)
 
 _lock = threading.Lock()
 _tokens: dict[str, float] = {}
@@ -51,7 +51,7 @@ _state = {"mtime": None, "nes": {}, "alarms": {}, "manual": {}}
 
 
 def _iso(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _load() -> None:
@@ -65,7 +65,7 @@ def _load() -> None:
         return
     with open(SCENARIO, encoding="utf8") as handle:
         scenario = json.load(handle)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     _state["nes"] = {ne["ne-id"]: dict(ne) for ne in scenario.get("network-elements", [])}
     alarms = {}
     for index, alarm in enumerate(scenario.get("alarms", []), start=1):
@@ -99,7 +99,7 @@ def _flapping(ne: dict, now: datetime) -> tuple[bool, datetime | None]:
 
 def _current() -> tuple[list[dict], list[dict]]:
     """Équipements et alarmes à l'instant, flaps et pilotage compris."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with _lock:
         _load()
         nes = []
@@ -137,7 +137,7 @@ def _yang_alarm(alarm: dict, names: dict) -> dict:
         "alarm-name": alarm["name"],
         "additional-text": alarm["text"],
         "first-time-detected": _iso(alarm["since"]),
-        "last-time-detected": _iso(datetime.now(timezone.utc)),
+        "last-time-detected": _iso(datetime.now(UTC)),
         "acknowledged": alarm["acknowledged"],
         "is-cleared": alarm["severity"] == "cleared",
     }
@@ -217,7 +217,7 @@ class Handler(BaseHTTPRequestHandler):
                     "severity": body.get("severity", "major"),
                     "text": body.get("text", "Alarme levée à la main"),
                     "name": body.get("name", body.get("text", "Manual alarm")),
-                    "since": datetime.now(timezone.utc),
+                    "since": datetime.now(UTC),
                     "acknowledged": bool(body.get("acknowledged")),
                 }
             return self._send(201, {"id": alarm_id})

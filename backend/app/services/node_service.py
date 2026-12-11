@@ -15,14 +15,14 @@ terrain en cours.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+from collector.operations import window_is_active
+from integrations import formulas
 from sqlalchemy.orm import Session
 
 from app.core.config import NODE_STATES
 from app.services import live_service
-from collector.operations import window_is_active
-from integrations import formulas
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,11 @@ logger = logging.getLogger(__name__)
 _STATE_RANK = {state: index for index, state in enumerate(NODE_STATES)}
 
 _SORTS = {
-    "state": lambda n: (_STATE_RANK.get(n.get("state"), 9), -n.get("alerts", 0), n.get("name", "").lower()),
+    "state": lambda n: (
+        _STATE_RANK.get(n.get("state"), 9),
+        -n.get("alerts", 0),
+        n.get("name", "").lower(),
+    ),
     "name": lambda n: n.get("name", "").lower(),
     "site": lambda n: (n.get("site") or "￿", n.get("name", "").lower()),
     "alerts": lambda n: (-n.get("alerts", 0), n.get("name", "").lower()),
@@ -44,9 +48,10 @@ MAINTENANCE_SOURCE = {"change": "Changement iTop", "maintenance": "Maintenance Z
 
 async def active_windows(at: datetime | None = None) -> list[dict]:
     """Maintenances en cours, lues dans les outils (voir live_service)."""
-    at = at or datetime.now(timezone.utc)
+    at = at or datetime.now(UTC)
     return [
-        window for window in await live_service.get_maintenance()
+        window
+        for window in await live_service.get_maintenance()
         if window.get("node_keys") and window_is_active(window, at)
     ]
 
@@ -115,7 +120,7 @@ async def list_nodes(
                 "tools": sorted((node.get("sources") or {}).keys()),
                 "last_seen_at": seen,
                 "freshness": live_service.node_freshness(node, seen),
-        "seen_recently": live_service.node_freshness(node, seen) == "fresh",
+                "seen_recently": live_service.node_freshness(node, seen) == "fresh",
             }
         )
 
@@ -133,7 +138,13 @@ async def list_nodes(
             haystack = " ".join(
                 str(node.get(field) or "")
                 for field in (
-                    "name", "hostname", "ip", "site", "province", "region", "organisation",
+                    "name",
+                    "hostname",
+                    "ip",
+                    "site",
+                    "province",
+                    "region",
+                    "organisation",
                 )
             ).lower()
             if needle not in haystack:
@@ -178,10 +189,7 @@ async def get_node(db: Session, node_id: str) -> dict | None:
         for alert in await live_service.get_all_alerts()
         if (node.get("sources") or {}).get(alert["tool"]) == alert.get("node_ref")
     ]
-    alerts = [
-        record for record in records
-        if record.get("kind", "technical") == "technical"
-    ]
+    alerts = [record for record in records if record.get("kind", "technical") == "technical"]
     itsm_tickets = [record for record in records if record.get("kind") == "itsm_ticket"]
 
     from app.services import geo_service  # geo_service importe ce module
@@ -197,8 +205,9 @@ async def get_node(db: Session, node_id: str) -> dict | None:
         # Heure de la panne, quand l'outil la date (NetXMS). Montrée seulement
         # si l'équipement n'est pas en service : un « hors service depuis »
         # sur un équipement disponible serait une contradiction à l'écran.
-        "down_since": down_since if node.get("measured_state", node.get("state"))
-        in ("down", "unknown") else None,
+        "down_since": down_since
+        if node.get("measured_state", node.get("state")) in ("down", "unknown")
+        else None,
         "boot_time": next((item["boot_time"] for item in facts if item.get("boot_time")), None),
         "position": geo_service.position(node, nodes),
         "tools": sorted((node.get("sources") or {}).keys()),
@@ -207,11 +216,13 @@ async def get_node(db: Session, node_id: str) -> dict | None:
         # Interventions et maintenances : ordres de travail et changements
         # iTop (et maintenances Zabbix) qui visent cet équipement.
         "work_orders": [
-            order for order in await live_service.get_work_orders()
+            order
+            for order in await live_service.get_work_orders()
             if node_id in (order.get("node_keys") or [])
         ],
         "maintenances": [
-            window for window in await live_service.get_maintenance()
+            window
+            for window in await live_service.get_maintenance()
             if node_id in (window.get("node_keys") or [])
         ],
     }
@@ -234,6 +245,7 @@ async def state_counts(db: Session, nodes: list[dict] | None = None) -> dict[str
 async def supervision_coverage(nodes: list[dict]) -> dict:
     """Équipements supervisés, au total et par site. « Supervisé » a le même
     sens que partout : état observé (formulas.SUPERVISED_STATES)."""
+
     def summary(members: list[dict]) -> dict:
         states = {}
         for node in members:
@@ -253,14 +265,21 @@ async def supervision_coverage(nodes: list[dict]) -> dict:
     for node in nodes:
         sites.setdefault(node.get("site") or "Site non renseigné", []).append(node)
     rows = [
-        {"locality": site, "locality_id": site, "region": members[0].get("region"),
-         "ministry": members[0].get("organisation"), **summary(members)}
+        {
+            "locality": site,
+            "locality_id": site,
+            "region": members[0].get("region"),
+            "ministry": members[0].get("organisation"),
+            **summary(members),
+        }
         for site, members in sites.items()
     ]
     rows.sort(key=lambda r: (-r["unmonitored_assets"], r["locality"].lower()))
     return {
-        **summary(nodes), "as_of": datetime.now(timezone.utc).isoformat(),
-        "source": "instantané de collecte", "by_locality": rows,
+        **summary(nodes),
+        "as_of": datetime.now(UTC).isoformat(),
+        "source": "instantané de collecte",
+        "by_locality": rows,
         # Sans CMDB, le parc attendu n'est que ce que les outils remontent.
         "is_complete_inventory": any("itop" in (n.get("sources") or {}) for n in nodes),
     }

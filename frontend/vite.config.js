@@ -24,10 +24,14 @@ export default defineConfig({
         short_name: "ANPTIC NOC",
         description:
           "A web application for monitoring and managing network operations.",
-        theme_color: "#1a2537",
+        // Même couleur que <meta name="theme-color"> d'index.html et que le
+        // thème clair par défaut (hooks/useSession.js::useThemeEffect).
+        theme_color: "#202060",
         background_color: "#F1F1F1",
         display: "standalone",
-        orientation: "portrait",
+        // Pas de verrouillage : le mur d'écrans et les tableaux de bord se
+        // lisent en paysage, l'agent terrain tient son téléphone en portrait.
+        orientation: "any",
         start_url: "/",
         icons: [
           {

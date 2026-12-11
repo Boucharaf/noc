@@ -115,24 +115,66 @@ LAB_HOSTS = [
 # du découpage qu'utilise le NOC (17 régions). Coordonnées : celles de la
 # ville, posées dans l'inventaire de l'hôte.
 NET_DEVICES = [
-    {"name": "LAB-OUAGA-CORE-RT01", "dns": "lab-ouaga-core-rt01", "role": "Routeur de cœur",
-     "site": "Laboratoire NOC Ouagadougou", "province": "Kadiogo", "region": "Kadiogo",
-     "lat": 12.3714, "lon": -1.5197},
-    {"name": "LAB-OUAGA-DIST-SW01", "dns": "lab-ouaga-dist-sw01", "role": "Commutateur de distribution",
-     "site": "Laboratoire NOC Ouagadougou", "province": "Kadiogo", "region": "Kadiogo",
-     "lat": 12.3719, "lon": -1.5189},
-    {"name": "LAB-BOBO-RT01", "dns": "lab-bobo-rt01", "role": "Routeur de site (fibre)",
-     "site": "Laboratoire Bobo-Dioulasso", "province": "Houet", "region": "Guiriko",
-     "lat": 11.1771, "lon": -4.2979},
-    {"name": "LAB-MANGA-RT01", "dns": "lab-manga-rt01", "role": "Routeur de site (faisceau hertzien)",
-     "site": "Laboratoire Manga", "province": "Zoundweogo", "region": "Nazinon",
-     "lat": 11.6636, "lon": -1.0731},
-    {"name": "LAB-OUAHIGOUYA-VSAT01", "dns": "lab-ouahigouya-vsat01", "role": "Terminal VSAT",
-     "site": "Laboratoire Ouahigouya", "province": "Yatenga", "region": "Yaadga",
-     "lat": 13.5828, "lon": -2.4216},
-    {"name": "LAB-DEDOUGOU-RT01", "dns": "lab-dedougou-rt01", "role": "Routeur de site (lien instable)",
-     "site": "Laboratoire Dédougou", "province": "Mouhoun", "region": "Bankui",
-     "lat": 12.4634, "lon": -3.4608},
+    {
+        "name": "LAB-OUAGA-CORE-RT01",
+        "dns": "lab-ouaga-core-rt01",
+        "role": "Routeur de cœur",
+        "site": "Laboratoire NOC Ouagadougou",
+        "province": "Kadiogo",
+        "region": "Kadiogo",
+        "lat": 12.3714,
+        "lon": -1.5197,
+    },
+    {
+        "name": "LAB-OUAGA-DIST-SW01",
+        "dns": "lab-ouaga-dist-sw01",
+        "role": "Commutateur de distribution",
+        "site": "Laboratoire NOC Ouagadougou",
+        "province": "Kadiogo",
+        "region": "Kadiogo",
+        "lat": 12.3719,
+        "lon": -1.5189,
+    },
+    {
+        "name": "LAB-BOBO-RT01",
+        "dns": "lab-bobo-rt01",
+        "role": "Routeur de site (fibre)",
+        "site": "Laboratoire Bobo-Dioulasso",
+        "province": "Houet",
+        "region": "Guiriko",
+        "lat": 11.1771,
+        "lon": -4.2979,
+    },
+    {
+        "name": "LAB-MANGA-RT01",
+        "dns": "lab-manga-rt01",
+        "role": "Routeur de site (faisceau hertzien)",
+        "site": "Laboratoire Manga",
+        "province": "Zoundweogo",
+        "region": "Nazinon",
+        "lat": 11.6636,
+        "lon": -1.0731,
+    },
+    {
+        "name": "LAB-OUAHIGOUYA-VSAT01",
+        "dns": "lab-ouahigouya-vsat01",
+        "role": "Terminal VSAT",
+        "site": "Laboratoire Ouahigouya",
+        "province": "Yatenga",
+        "region": "Yaadga",
+        "lat": 13.5828,
+        "lon": -2.4216,
+    },
+    {
+        "name": "LAB-DEDOUGOU-RT01",
+        "dns": "lab-dedougou-rt01",
+        "role": "Routeur de site (lien instable)",
+        "site": "Laboratoire Dédougou",
+        "province": "Mouhoun",
+        "region": "Bankui",
+        "lat": 12.4634,
+        "lon": -3.4608,
+    },
 ]
 NET_GROUP = "RESINA — Réseau de laboratoire"
 
@@ -149,7 +191,9 @@ class Http:
     def post_json(url: str, payload: dict, headers: dict | None = None, timeout: int = 60):
         data = json.dumps(payload).encode()
         request = urllib.request.Request(
-            url, data=data, method="POST",
+            url,
+            data=data,
+            method="POST",
             headers={"Content-Type": "application/json", **(headers or {})},
         )
         return Http._send(request, timeout)
@@ -158,7 +202,9 @@ class Http:
     def post_form(url: str, fields: dict, timeout: int = 60):
         data = urllib.parse.urlencode(fields).encode()
         request = urllib.request.Request(
-            url, data=data, method="POST",
+            url,
+            data=data,
+            method="POST",
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         return Http._send(request, timeout)
@@ -189,12 +235,8 @@ class Http:
 # ═══════════════════════════════════════════════════════════════════════
 class Zabbix:
     def __init__(self, url: str, user: str, password: str):
-        self.endpoint = url.rstrip("/") + (
-            "" if url.endswith(".php") else "/api_jsonrpc.php"
-        )
-        self.token = self._call(
-            "user.login", {"username": user, "password": password}, auth=False
-        )
+        self.endpoint = url.rstrip("/") + ("" if url.endswith(".php") else "/api_jsonrpc.php")
+        self.token = self._call("user.login", {"username": user, "password": password}, auth=False)
         self._id = 0
 
     def _call(self, method: str, params, auth: bool = True):
@@ -308,7 +350,9 @@ class Zabbix:
                     ],
                     "macros": [{"macro": "{$SNMP_COMMUNITY}", "value": "public"}],
                     "groups": [{"groupid": g} for g in groups],
-                    "templates": [{"templateid": t} for t in ((snmp_tpl,) if snmp_tpl else (icmp_tpl,)) if t],
+                    "templates": [
+                        {"templateid": t} for t in ((snmp_tpl,) if snmp_tpl else (icmp_tpl,)) if t
+                    ],
                     "inventory_mode": 0,  # manuel
                     "inventory": {
                         "location": device["site"],
@@ -357,7 +401,9 @@ class Zabbix:
                 )
 
     def _ensure_host(self, host: dict, groups: list[str], icmp_tpl, http_tpl):
-        existing = self._call("host.get", {"filter": {"host": [host["name"]]}, "output": ["hostid"]})
+        existing = self._call(
+            "host.get", {"filter": {"host": [host["name"]]}, "output": ["hostid"]}
+        )
         if existing:
             log.info("Zabbix : hôte « %s » déjà présent", host["name"])
             return
@@ -372,9 +418,9 @@ class Zabbix:
         # présente `ip` comme facultatif quand useip vaut 0 ; l'API, non.
         interfaces = [
             {
-                "type": 1,      # 1 = agent
+                "type": 1,  # 1 = agent
                 "main": 1,
-                "useip": 0,     # joindre par le nom DNS
+                "useip": 0,  # joindre par le nom DNS
                 "ip": "",
                 "dns": host["dns"],
                 "port": "10050",
@@ -442,8 +488,11 @@ class Centreon:
             {"X-AUTH-TOKEN": self.token},
         )
         hosts = body.get("result", [])
-        log.info("Centreon : %d hôte(s) supervisé(s) — %s", len(hosts),
-                 ", ".join(h.get("name", "?") for h in hosts) or "aucun")
+        log.info(
+            "Centreon : %d hôte(s) supervisé(s) — %s",
+            len(hosts),
+            ", ".join(h.get("name", "?") for h in hosts) or "aucun",
+        )
         if not hosts:
             log.warning(
                 "Centreon ne supervise aucun hôte. Lancer : "
@@ -497,12 +546,15 @@ class ITop:
         objects = found.get("objects") or {}
         if objects:
             return next(iter(objects.values()))["key"]
-        created = self._call("core/create", {
-            "class": cls,
-            "fields": {**key_fields, **fields},
-            "comment": "Créé par le provisionnement du laboratoire NOC",
-            "output_fields": "id",
-        })
+        created = self._call(
+            "core/create",
+            {
+                "class": cls,
+                "fields": {**key_fields, **fields},
+                "comment": "Créé par le provisionnement du laboratoire NOC",
+                "output_fields": "id",
+            },
+        )
         return next(iter((created.get("objects") or {}).values()))["key"]
 
     def run(self):
@@ -542,7 +594,11 @@ def main() -> int:
     wanted = (
         [args.only]
         if args.only
-        else [t.strip() for t in os.getenv("PROVISION_TOOLS", "zabbix,centreon,itop").split(",") if t.strip()]
+        else [
+            t.strip()
+            for t in os.getenv("PROVISION_TOOLS", "zabbix,centreon,itop").split(",")
+            if t.strip()
+        ]
     )
 
     failures = []
@@ -555,9 +611,7 @@ def main() -> int:
         password = os.getenv(f"{tool.upper()}_API_PASSWORD", "")
         try:
             log.info("─── %s ───", tool)
-            {"zabbix": Zabbix, "centreon": Centreon, "itop": ITop}[tool](
-                url, user, password
-            ).run()
+            {"zabbix": Zabbix, "centreon": Centreon, "itop": ITop}[tool](url, user, password).run()
         except Exception as exc:  # noqa: BLE001 — un outil en échec ne doit
             # pas empêcher de provisionner les autres.
             log.error("%s : échec du provisionnement — %s", tool, exc)

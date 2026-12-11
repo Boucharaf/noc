@@ -4,6 +4,7 @@ import Panel from "../ui/Panel";
 import { QueryBoundary } from "../ui/States";
 import { smartTime } from "../../lib/format";
 import { periodFromHours, useNodeSeries } from "../../hooks/queries";
+import useNow from "../../hooks/useNow";
 import { useWindowStore, windowLabel } from "../../store/ui";
 
 /**
@@ -43,8 +44,8 @@ export default function NodeStateStrip({ nodeId }) {
   const rawHours = Math.min(hours, 24);
   const recent = useNodeSeries(nodeId, { metric: "availability_pct", period: periodFromHours(rawHours) });
 
+  const now = useNow();
   const { cells, outages, lastOutage, hoursHit, measured } = useMemo(() => {
-    const now = Date.now();
     const cellMs = cellHours * 3600_000;
     const start = now - cellsCount * cellMs;
     const sums = new Array(cellsCount).fill(0);
@@ -80,7 +81,7 @@ export default function NodeStateStrip({ nodeId }) {
       hoursHit: values.filter((value) => value != null && value < 99).length,
       measured: values.some((value) => value != null),
     };
-  }, [series.data, recent.data, cellsCount, cellHours, rawHours]);
+  }, [series.data, recent.data, cellsCount, cellHours, rawHours, now]);
 
   const span = windowLabel(hours);
   const unit = cellHours === 1 ? "heure" : "case";
@@ -90,11 +91,11 @@ export default function NodeStateStrip({ nodeId }) {
       ? `Aucune coupure sur ${span}.`
       : `${outages} coupure${outages > 1 ? "s" : ""} sur les dernières ${windowLabel(rawHours)}${
           lastOutage ? `, la dernière ${smartTime(new Date(lastOutage).toISOString())}` : ""
-        } · ${hoursHit} ${unit}${hoursHit > 1 ? "s" : ""} touchée${hoursHit > 1 ? "s" : ""} sur ${span}.`;
+        }, ${hoursHit} ${unit}${hoursHit > 1 ? "s" : ""} touchée${hoursHit > 1 ? "s" : ""} sur ${span}.`;
 
   return (
     <Panel
-      title={`Disponibilité · ${span}`}
+      title={`Disponibilité sur ${span}`}
       subtitle={`une case = ${cellLabel(cellHours)}`}
       scope={{ period: "window", place: "cet équipement" }}
     >

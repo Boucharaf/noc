@@ -19,7 +19,7 @@ import {
   thresholdLine,
   thresholdText,
 } from "../lib/vocabulary";
-import { pluralS, bandwidth, dateTime, decimal, duration, num, pct, smartTime } from "../lib/format";
+import { plural, pluralS, bandwidth, dateTime, decimal, duration, num, pct, smartTime } from "../lib/format";
 import DegradedLinks from "../components/domain/DegradedLinks";
 import {
   useNetworkKpi,
@@ -154,15 +154,15 @@ export default function PerformancePage() {
       : `${decimal(value, meta.digits)}${meta.unit === "%" ? " %" : ` ${meta.unit}`}`;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Performance réseau"
-        subtitle={`Évolution des mesures du réseau · période ${windowLabel(hours)}`}
+        subtitle={`Évolution des mesures du réseau, période ${windowLabel(hours)}`}
       />
 
       {/* Colonnes auto-ajustées : le nombre de tuiles dépend des mesures
           réellement collectées, la rangée ne doit pas rester à moitié vide. */}
-      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
+      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
         <NetworkVitals
           query={network}
           data={network.data}
@@ -206,7 +206,7 @@ export default function PerformancePage() {
         })}
       </div>
 
-      <div className="grid grid-cols-12 gap-2.5 items-stretch">
+      <div className="grid grid-cols-12 gap-3 items-stretch">
         <div className="col-span-12 xl:col-span-8 min-w-0 flex">
           <Panel scope={{ period: "window" }}
             title={meta.label}
@@ -231,7 +231,7 @@ export default function PerformancePage() {
             }
             subtitle={
               series.data
-                ? `moyenne sur ${series.data.contributing_nodes} équipement${pluralS(series.data?.contributing_nodes)} mesuré${pluralS(series.data?.contributing_nodes)}${points.length ? ` · ${hours <= 48 ? "données détaillées" : "moyennes horaires"}` : ""}${thresholdText(metric) ? ` · seuil ${LINK_CLASS_LABEL.default} : ${thresholdText(metric)}` : ""}${meta.derived ? ` · calculée : ${meta.derived}` : ""}`
+                ? `moyenne sur ${series.data.contributing_nodes} équipement${pluralS(series.data?.contributing_nodes)} mesuré${pluralS(series.data?.contributing_nodes)}${points.length ? `, ${hours <= 48 ? "données détaillées" : "moyennes horaires"}` : ""}${thresholdText(metric) ? `, seuil ${LINK_CLASS_LABEL.default} : ${thresholdText(metric)}` : ""}${meta.derived ? `, calculée : ${meta.derived}` : ""}`
                 : undefined
             }
           >
@@ -268,18 +268,17 @@ export default function PerformancePage() {
                 legend
                 series={[
                   {
-                    label: `${meta.label} — moyenne`,
+                    label: `${meta.label} (moyenne)`,
                     data: points.map((point) => point.value),
                     pointCounts: points.map((point) => point.nb_nodes),
-                    color: meta.color,
-                    fill: true,
+                    color: "var(--series-1)",
                   },
                   ...(hasSecond
                     ? [
                         {
-                          label: `${companionMeta.label} — moyenne`,
+                          label: `${companionMeta.label} (moyenne)`,
                           data: secondValues,
-                          color: companionMeta.color,
+                          color: "var(--series-2)",
                         },
                       ]
                     : []),
@@ -310,7 +309,7 @@ export default function PerformancePage() {
             }
             // AM-17 : classement au 95e percentile (p95), sauf pour une mesure
             // où « plus haut est mieux » (disponibilité), classée en moyenne.
-            subtitle={`${meta.higherIsBetter === true ? "moyenne" : "p95"} sur ${windowLabel(hours)} · top ${num(
+            subtitle={`${meta.higherIsBetter === true ? "moyenne" : "p95"} sur ${windowLabel(hours)}, top ${num(
               top.data?.length ?? 0,
             )}`}
             scope={{ period: "window" }}
@@ -335,7 +334,7 @@ export default function PerformancePage() {
                     style={{ borderColor: "var(--border)" }}
                   >
                     {ranked.map((item, index) => (
-                      <li key={item.node_id} className="px-2.5 py-1.5">
+                      <li key={item.node_id} className="px-(--card-pad-x) py-1.5">
                         <div className="flex items-baseline gap-2">
                           <span
                             className="num text-[12px]"
@@ -371,13 +370,13 @@ export default function PerformancePage() {
                           >
                             {item.site ?? item.locality}
                             {item.link_class && item.link_class !== "default"
-                              ? ` · ${LINK_CLASS_LABEL[item.link_class]}`
+                              ? `, ${LINK_CLASS_LABEL[item.link_class]}`
                               : ""}
                             {meta.higherIsBetter !== true && item.p95_value != null
-                              ? ` · moy. ${formatValue(item.avg_value)}`
+                              ? `, moy. ${formatValue(item.avg_value)}`
                               : ""}{" "}
-                            · max {formatValue(item.max_value)}{" "}
-                            · <span className="num">{num(item.nb_points)}</span>{" "}
+                            , max {formatValue(item.max_value)}
+                            , <span className="num">{num(item.nb_points)}</span>{" "}
                             pts
                           </span>
                           <div style={{ width: 52 }}>
@@ -431,7 +430,7 @@ function LinksAndAgency({ data }) {
   const agency = data?.agency_availability;
   if (!links && !agency) return null;
   return (
-    <div className="grid grid-cols-12 gap-2.5 items-stretch">
+    <div className="grid grid-cols-12 gap-3 items-stretch">
       {links && (
         <div className={`col-span-12 flex min-w-0 ${agency ? "lg:col-span-7" : ""}`}>
           <Panel
@@ -439,13 +438,13 @@ function LinksAndAgency({ data }) {
             scope={{ period: "live" }}
             sources="links"
             className="w-full"
-            subtitle={`état réel des interfaces · ${num(links.nodes)} équipement${pluralS(links.nodes)} mesuré${pluralS(links.nodes)}${
+            subtitle={`état réel des interfaces, ${num(links.nodes)} équipement${pluralS(links.nodes)} mesuré${pluralS(links.nodes)}${
               links.unmeasured_nodes
-                ? ` · ${num(links.unmeasured_nodes)} non mesuré${pluralS(links.unmeasured_nodes)}, exclus (non supervisés ou NetXMS sans réponse)`
+                ? `, ${num(links.unmeasured_nodes)} non mesuré${pluralS(links.unmeasured_nodes)}, exclus (non supervisés ou NetXMS sans réponse)`
                 : ""
             }`}
           >
-            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
+            <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
               <Stat
                 compact
                 label="Liens surveillés actifs"
@@ -466,7 +465,7 @@ function LinksAndAgency({ data }) {
                 compact
                 label="Interfaces activées actives"
                 value={links.enabled_up + links.enabled_down ? pct(links.enabled_up_pct, 1) : "Non mesuré"}
-                hint={`${num(links.enabled_up, "0")} / ${num(links.enabled_up + links.enabled_down, "0")} · ports libres compris`}
+                hint={`${num(links.enabled_up, "0")} / ${num(links.enabled_up + links.enabled_down, "0")}, ports libres compris`}
               />
               <Stat
                 compact
@@ -494,7 +493,7 @@ function LinksAndAgency({ data }) {
                 color={usage ? thresholdColor("bandwidth_util_pct", usage.utilisation_pct) ?? undefined : "var(--ink-3)"}
                 hint={
                   usage
-                    ? `${pct(usage.utilisation_pct, 1)} de ${bandwidth(usage.capacity_bps / 1e6)} · ${num(usage.nodes)} équip. dont débit et capacité sont connus`
+                    ? `${pct(usage.utilisation_pct, 1)} de ${bandwidth(usage.capacity_bps / 1e6)}, ${num(usage.nodes)} équip. dont débit et capacité sont connus`
                     : "aucun équipement dont le débit et la capacité sont tous deux mesurés"
                 }
               />
@@ -508,22 +507,22 @@ function LinksAndAgency({ data }) {
             title="Indicateurs NetXMS (calcul de l'agence)"
             // INC-42 : ce n'est PAS la disponibilité officielle du NOC ; ce
             // sont les attributs calculés dans NetXMS, relayés tels quels.
-            subtitle={`attributs NetXMS, non recalculés par le NOC · ${num(agency.nodes)} équipement${pluralS(agency.nodes)}${
-              agency.computed_at ? ` · calcul du ${dateTime(agency.computed_at)}` : ""
+            subtitle={`attributs NetXMS, non recalculés par le NOC, ${num(agency.nodes)} équipement${pluralS(agency.nodes)}${
+              agency.computed_at ? `, calcul du ${dateTime(agency.computed_at)}` : ""
             }`}
             className="w-full"
-            bodyClassName="flex flex-col justify-center"
+            bodyClassName="flex flex-col"
           >
             {agencyIncoherent(agency) && (
               <p className="text-[12px] mb-2" style={{ color: "var(--sev-medium)" }} role="status">
-                Incohérence : {num(agency.failures)} pannes pour {num(agency.nodes)} équipements (≈{" "}
+                Incohérence : {plural(agency.failures, "panne")} pour {plural(agency.nodes, "équipement")} (≈{" "}
                 {num(agency.failures / agency.nodes)} chacun) ne correspond pas à un MTBF de{" "}
                 {duration(agency.avg_mtbf_h * 60)}. Une même panne est probablement comptée à chaque
                 alerte dans le calcul NetXMS. Le NOC compte, lui, des épisodes continus (Disponibilité,
                 SLA).
               </p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Stat
                 compact
                 label="Disponibilité NetXMS"

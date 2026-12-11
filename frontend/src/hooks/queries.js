@@ -31,6 +31,7 @@
  * `autoRefresh` (préférence utilisateur) coupe les trois premiers : sur une
  * liaison de secours, un sondage permanent coûte plus qu'il ne rapporte.
  */
+import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import * as api from "../api/noc";
@@ -727,11 +728,16 @@ export function useUpdateSlaTarget() {
  * useInterop : lu par les avertissements de tuile (SourceWarning) et le
  * bandeau de situation. Un 403 (rôle sans accès à la collecte) ne déclenche
  * ni nouvel essai ni erreur affichée : simplement pas d'avertissement.
+ *
+ * C'est aussi lui que lit la coque (compteur d'outils en panne), et non
+ * useInterop : ce dernier charge en plus tout l'inventaire et toutes les
+ * alertes, ce qui n'a sa place que sur l'écran Collecte.
  */
-export function useSourceHealth() {
+export function useSourceHealth({ enabled = true } = {}) {
   return useQuery({
     queryKey: ["interop", "status"],
     queryFn: api.interop.status,
+    enabled,
     refetchInterval: useInterval(REFRESH.OPERATIONAL),
     retry: (count, error) => error?.response?.status !== 403 && count < 2,
     staleTime: 30_000,
@@ -741,26 +747,26 @@ export function useSourceHealth() {
 export function useInterop() {
   const nodes = useNodes({ limit: 2000 });
   const alerts = useAlerts({ limit: 5000 });
+  const nodesData = nodes.data;
+  const alertsData = alerts.data;
 
-  return useQuery({
-    queryKey: ["interop", "status"],
-    queryFn: api.interop.status,
-    refetchInterval: useInterval(REFRESH.OPERATIONAL),
-    // Cet écran doit rester affichable quand tout le reste ne l'est plus :
-    // on ne renonce pas au premier échec.
-    retry: 3,
-    select: (data) => {
+  // `select` stable : une fonction recréée à chaque rendu serait réexécutée
+  // à chaque rendu, soit plusieurs parcours de l'inventaire et des alertes
+  // par outil. Elle ne doit l'être que quand l'une des trois sources change.
+  const select = useCallback(
+    (data) => {
       // Le décompte par outil n'est fiable que sur l'inventaire COMPLET :
       // tronqué à la page reçue, il sous-compterait les outils sans le dire.
       const completeInventory =
-        nodes.data && (nodes.data.total ?? 0) <= (nodes.data.items?.length ?? 0);
+        nodesData && (nodesData.total ?? 0) <= (nodesData.items?.length ?? 0);
+      const sourceAlerts = alertsData?.alerts ?? [];
+      const completeAlertList = alertsData && !alertsData.truncated;
       return {
       ...data,
       tools: (data?.tools ?? []).map((tool) => {
-        const toolNodes = nodes.data?.items?.filter((node) =>
+        const toolNodes = nodesData?.items?.filter((node) =>
           (node.source_tools ?? []).includes(tool.tool),
         ).length;
-        const sourceAlerts = alerts.data?.alerts ?? [];
         const toolAlerts = sourceAlerts.filter(
           (alert) =>
             alert.tool === tool.tool &&
@@ -769,7 +775,6 @@ export function useInterop() {
         const toolTickets = sourceAlerts.filter(
           (alert) => alert.tool === tool.tool && alert.kind === "itsm_ticket",
         ).length;
-        const completeAlertList = alerts.data && !alerts.data.truncated;
         return {
           ...tool,
           last_run_at: tool.checked_at,
@@ -786,6 +791,17 @@ export function useInterop() {
       }),
       };
     },
+    [nodesData, alertsData],
+  );
+
+  return useQuery({
+    queryKey: ["interop", "status"],
+    queryFn: api.interop.status,
+    refetchInterval: useInterval(REFRESH.OPERATIONAL),
+    // Cet écran doit rester affichable quand tout le reste ne l'est plus :
+    // on ne renonce pas au premier échec.
+    retry: 3,
+    select,
   });
 }
 
@@ -1064,50 +1080,64 @@ export function useIncidents(params = {}) {
         ? acknowledged
         : acknowledged === "true";
   const scope = useScopeParams();
-  const query = useQuery({
-    queryKey: ["alerts", "incidents", params, scope],
-    queryFn: () =>
-      api.alerts.list({
-        ...scope,
-        severity,
-        kind,
-        tool,
-        site: site ?? legacySite ?? scope.site,
-        acknowledged: acknowledgedFilter,
-        confirmed,
-        limit: 5000,
-      }),
-    refetchInterval: useInterval(REFRESH.LIVE),
-    select: (data) => {
+  const { status, node_code: nodeCode, cause_category: cause, date_from: dateFrom, date_to: dateTo } =
+    filters;
+
+  // Seuls les paramètres ENVOYÉS au serveur forment la clé. Page, recherche,
+  // état et dates sont appliqués ici, sur la liste déjà reçue : les mettre
+  // dans la clé re-téléchargeait 5 000 alertes à chaque page tournée et à
+  // chaque recherche saisie.
+  const serverParams = {
+    ...scope,
+    severity,
+    kind,
+    tool,
+    site: site ?? legacySite ?? scope.site,
+    acknowledged: acknowledgedFilter,
+    confirmed,
+    limit: 5000,
+  };
+
+  // Stable tant que les filtres locaux ne changent pas : réexécutée à chaque
+  // rendu, elle refiltrait les 5 000 lignes à chaque rafraîchissement d'écran.
+  const select = useCallback(
+    (data) => {
       let rows = (data?.alerts ?? []).map(toIncident);
       // Écran Alertes : les tickets iTop sont des INCIDENTS, ils ont leur écran.
       if (excludeItsm) rows = rows.filter((row) => row.kind !== "itsm_ticket");
-      if (filters.status) rows = rows.filter((row) => row.status === filters.status);
-      if (filters.node_code) {
-        const needle = filters.node_code.toLowerCase();
+      if (status) rows = rows.filter((row) => row.status === status);
+      if (nodeCode) {
+        const needle = nodeCode.toLowerCase();
         rows = rows.filter((row) =>
           [row.node_name, row.node_key, row.message, row.description]
             .filter(Boolean)
             .some((value) => String(value).toLowerCase().includes(needle)),
         );
       }
-      if (filters.cause_category) {
-        rows = rows.filter(
-          (row) => row.cause_category === filters.cause_category || row.cause_label === filters.cause_category,
-        );
+      if (cause) {
+        rows = rows.filter((row) => row.cause_category === cause || row.cause_label === cause);
       }
-      if (filters.date_from) rows = rows.filter((row) => row.detected_at >= filters.date_from);
-      if (filters.date_to) rows = rows.filter((row) => row.detected_at <= filters.date_to);
+      if (dateFrom) rows = rows.filter((row) => row.detected_at >= dateFrom);
+      if (dateTo) rows = rows.filter((row) => row.detected_at <= dateTo);
       const total = rows.length;
-      const first = (Math.max(1, Number(page)) - 1) * pageSize;
+      const current = Math.max(1, Number(page));
+      const first = (current - 1) * pageSize;
       return {
         items: rows.slice(first, first + pageSize),
         total,
-        page: Math.max(1, Number(page)),
+        page: current,
         page_size: pageSize,
         pages: Math.max(1, Math.ceil(total / pageSize)),
       };
     },
+    [excludeItsm, status, nodeCode, cause, dateFrom, dateTo, page, pageSize],
+  );
+
+  const query = useQuery({
+    queryKey: ["alerts", "incidents", serverParams],
+    queryFn: () => api.alerts.list(serverParams),
+    refetchInterval: useInterval(REFRESH.LIVE),
+    select,
   });
   return {
     ...query,

@@ -132,7 +132,13 @@ export function SearchField({
 
   // Resynchronise quand la valeur est réinitialisée depuis l'extérieur
   // (bouton « effacer les filtres »).
-  useEffect(() => setDraft(value ?? ""), [value]);
+  // Ajustement pendant le rendu (et non dans un effet) : pas de rendu en
+  // cascade, et le champ n'affiche jamais l'ancienne valeur une image.
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (value !== syncedValue) {
+    setSyncedValue(value);
+    setDraft(value ?? "");
+  }
 
   useEffect(() => {
     if (draft === (value ?? "")) return undefined;
@@ -225,7 +231,7 @@ export function SearchField({
                 }}
               >
                 <span
-                  className="text-[12px] uppercase tracking-[0.06em] shrink-0"
+                  className="text-[12px] shrink-0"
                   style={{ color: "var(--accent-ink)", width: 78 }}
                 >
                   {SUGGESTION_KIND[item.kind] ?? item.kind}
@@ -321,15 +327,33 @@ export function Notice({ tone = "info", children, onClose }) {
 }
 
 /** Onglets internes à un écran. */
-export function Tabs({ tabs, value, onChange }) {
+export function Tabs({ tabs, value, onChange, ariaLabel }) {
+  // Flèches gauche / droite : onglet voisin (motif ARIA « tablist »).
+  const onKeyDown = (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const index = tabs.findIndex((tab) => tab.value === value);
+    const next = tabs[(index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+    onChange(next.value);
+    event.currentTarget.querySelector(`[data-tab="${next.value}"]`)?.focus();
+  };
   return (
-    <div className="flex items-center gap-0.5 border-b" style={{ borderColor: "var(--border)" }}>
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      onKeyDown={onKeyDown}
+      className="flex items-center gap-0.5 border-b"
+      style={{ borderColor: "var(--border)" }}
+    >
       {tabs.map((tab) => {
         const active = tab.value === value;
         return (
           <button
             key={tab.value}
             type="button"
+            role="tab"
+            data-tab={tab.value}
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.value)}
             className="px-2.5 h-[28px] text-[12px] font-medium border-b-2 -mb-px transition-colors"
             style={{
@@ -346,6 +370,23 @@ export function Tabs({ tabs, value, onChange }) {
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Bulle « choisir d'abord… » sous une liste qui dépend d'une autre. Elle
+ * remplace le simple grisé, qui ne disait rien au clic. Annoncée aux
+ * lecteurs d'écran (role="status").
+ */
+export function DependencyNotice({ children }) {
+  if (!children) return null;
+  return (
+    <div
+      role="status"
+      className="dependency-notice absolute left-0 top-full mt-1 z-[1500] text-[12px] leading-snug px-2.5 py-1.5 rounded-md"
+    >
+      {children}
     </div>
   );
 }

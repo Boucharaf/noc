@@ -25,7 +25,7 @@ import asyncio
 import collections
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from integrations.base import ToolUnavailable
 from integrations.config import TOOL_NAMES, build_client, configured_tools
@@ -159,7 +159,7 @@ async def main(argv: list[str]) -> int:
     if args.json_path:
         with open(args.json_path, "w", encoding="utf8") as handle:
             json.dump(
-                {"generated_at": datetime.now(timezone.utc).isoformat(), "tools": reports},
+                {"generated_at": datetime.now(UTC).isoformat(), "tools": reports},
                 handle, ensure_ascii=False, indent=2, default=str,
             )
         print(f"\nRapport écrit : {args.json_path}")

@@ -10,7 +10,7 @@ conservation des nœuds désactivés — ceux-ci sont désormais exclus du parc
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from integrations.base import ToolUnavailable
 from integrations.centreon import CentreonClient
@@ -87,8 +87,8 @@ def test_itop_ticket_details_and_sla_targets_are_normalized():
 def test_itop_ticket_fields_fall_back_level_by_level():
     """Code de résolution, puis prise en charge, puis socle : une classe
     personnalisée perd un niveau de détail, jamais tous ses tickets."""
-    start = datetime(2026, 9, 1, tzinfo=timezone.utc)
-    end = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 9, 1, tzinfo=UTC)
+    end = datetime(2026, 10, 1, tzinfo=UTC)
 
     def run(refused: tuple[str, ...]):
         client = ITopClient("http://itop", ticket_classes=("Incident",))

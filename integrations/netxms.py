@@ -27,12 +27,19 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import math
 from datetime import datetime
 
 from .base import SourceClient, ToolUnavailable
 from .localities import locate
 from .models import Alert, MetricPoint, Node, ToolHealth
-from .normalize import display_locality, epoch_to_dt, iso_to_dt, severity, source_severity
+from .normalize import (
+    display_locality,
+    epoch_to_dt,
+    iso_to_dt,
+    severity,
+    source_severity,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +187,7 @@ def availability_from_attributes(attributes: dict[str, str | None]) -> dict | No
             value = float(str(attributes.get(name)).replace(",", "."))
         except (TypeError, ValueError):
             return None
-        return value if value == value else None  # NaN écarté
+        return None if math.isnan(value) else value  # NaN écarté
 
     pct = number("perAvailability")
     if pct is None or not 0 <= pct <= 100:

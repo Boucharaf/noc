@@ -12,6 +12,7 @@ import { errorMessage } from "../api/client";
 import { report } from "../api/noc";
 import { saveBlob } from "../lib/download";
 import { useKpiSummary, useKpiTrend, useReportArchive, useSlaIncidents } from "../hooks/queries";
+import useNow from "../hooks/useNow";
 import { usePeriodStore } from "../store/ui";
 import { thresholdTarget } from "../lib/vocabulary";
 
@@ -28,6 +29,7 @@ import { thresholdTarget } from "../lib/vocabulary";
  * de télécharger un document et découvrir qu'on s'est trompé de mois.
  */
 export default function ReportsPage() {
+  const nowMs = useNow();
   const { month, year, previousMonth, nextMonth, goToCurrent } = usePeriodStore();
   const isCurrent = usePeriodStore((s) => s.isCurrentPeriod());
 
@@ -46,7 +48,7 @@ export default function ReportsPage() {
   const archive = useReportArchive();
   const [reason, setReason] = useState("");
   const frozen = (archive.data ?? []).some((row) => row.year === year && row.month === month);
-  const now = new Date();
+  const now = new Date(nowMs);
   const closed =
     year < now.getUTCFullYear() ||
     (year === now.getUTCFullYear() && month < now.getUTCMonth() + 1);
@@ -99,7 +101,7 @@ export default function ReportsPage() {
   const trendData = monthlyAverages(trend.data ?? []);
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <PageHeader
         title="Rapports"
         subtitle="Rapport mensuel d'exploitation, généré à la demande"
@@ -195,14 +197,14 @@ export default function ReportsPage() {
               {(archive.data ?? []).map((row) => (
                 <tr key={row.id}>
                   <td className="py-1">
-                    {monthLabel(row.month, row.year)} · révision {row.revision}
+                    {monthLabel(row.month, row.year)}, révision {row.revision}
                     {!row.complete && (
-                      <span style={{ color: "var(--sev-medium)" }}> · sans iTop</span>
+                      <span style={{ color: "var(--sev-medium)" }}>, sans iTop</span>
                     )}
-                    {row.reason && <span style={{ color: "var(--ink-3)" }}> · {row.reason}</span>}
+                    {row.reason && <span style={{ color: "var(--ink-3)" }}>, {row.reason}</span>}
                   </td>
                   <td style={{ color: "var(--ink-3)" }}>
-                    {dateTime(row.generated_at)} · {row.generated_by}
+                    {dateTime(row.generated_at)}, {row.generated_by}
                   </td>
                   <td className="num" title={row.pdf_sha256}>
                     SHA-256 {row.pdf_sha256.slice(0, 12)}…
@@ -247,7 +249,7 @@ export default function ReportsPage() {
         </div>
       </Panel>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Stat query={summary} period="mois sélectionné"
           label="Disponibilité"
           value={kpi?.network_availability_pct == null ? "Non évaluable" : pct(kpi.network_availability_pct, 2)}
@@ -279,9 +281,12 @@ export default function ReportsPage() {
             legend
             series={[
               {
+                // Mise en avant : le total en gris (contexte), les critiques
+                // en rouge. Orange « majeure » et rouge « critique » côte à
+                // côte se confondaient (écart daltonisme 5,3 < 8).
                 label: "Alertes actives (moy.)",
                 data: trendData.map((point) => point.avg_alerts),
-                color: "var(--sev-high)",
+                color: "var(--ink-3)",
               },
               {
                 label: "Critiques actives (moy.)",

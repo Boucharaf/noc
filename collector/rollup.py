@@ -25,9 +25,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from integrations.formulas import availability_pct
+
 from . import config
 from .state import SnapshotStore
 
@@ -135,7 +136,7 @@ def pending_days(now: datetime | None = None) -> list[date]:
     """Jours dont le bilan peut être écrit : avant aujourd'hui, et, pour la
     veille, seulement après ROLLUP_HOUR — un cycle commencé avant minuit doit
     avoir le temps de verser ses observations."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     today = now.date()
     return sorted({
         day for day, _site in _ACCUMULATOR
@@ -175,8 +176,9 @@ def _drain(day: date) -> list[dict]:
                 "avg_alerts": round(counters["alerts"] / samples, 2),
                 "avg_critical": round(counters["critical"] / samples, 2),
                 # Disponibilité : part du temps supervisé où les équipements
-                # RÉPONDAIENT (en service ou dégradés, KPI-01). Les non supervisés (inconnu, muet) et
-                # la maintenance sortent du dénominateur (AM-29).
+                # RÉPONDAIENT (en service ou dégradés, KPI-01). Les non
+                # supervisés (inconnu, muet) et la maintenance sortent du
+                # dénominateur (AM-29).
                 "fleet_availability_pct": availability_pct(
                     counters["responding_s"], counters["supervised_s"], 2
                 ),
@@ -264,7 +266,7 @@ async def rollup_loop(store: SnapshotStore, stop: asyncio.Event) -> None:
             except Exception:  # noqa: BLE001 — la collecte d'abord
                 logger.exception("Rattrapage des bilans journaliers impossible")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         target = now.replace(hour=config.ROLLUP_HOUR, minute=0, second=0, microsecond=0)
         if target <= now:
             target += timedelta(days=1)
@@ -285,7 +287,8 @@ async def write_pending(store: SnapshotStore, now: datetime | None = None) -> bo
             # arrêter la collecte, qui est la fonction vitale.
             logger.exception(
                 "Écriture du bilan du %s impossible — nouvel essai dans %d s",
-                day, config.ROLLUP_RETRY_S,
+                day,
+                config.ROLLUP_RETRY_S,
             )
             failed = True
             continue

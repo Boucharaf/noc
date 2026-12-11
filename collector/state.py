@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from redis.asyncio import Redis
@@ -55,6 +55,7 @@ KEY_ROLLUP = f"{PREFIX}rollup:pending"
 KEY_LATEST = f"{PREFIX}live:latest"  # dernières valeurs, « outil:ref » -> {métrique: valeur}
 KEY_MAINTENANCE = f"{PREFIX}live:maintenance"  # maintenances planifiées (iTop, Zabbix)
 KEY_WORK_ORDERS = f"{PREFIX}live:work_orders"  # ordres de travail iTop
+KEY_SITE_CONTACTS = f"{PREFIX}live:site_contacts"  # contacts des lieux iTop (fiche site)
 KEY_TREND = f"{PREFIX}live:trend"  # historique court : un point par cycle (collector/trend.py)
 
 # Canal de diffusion des nouvelles alertes. Le backend y est abonné et
@@ -114,11 +115,16 @@ class SnapshotStore:
         décrivent."""
         await self.redis.set(KEY_LATEST, json.dumps(latest, ensure_ascii=False), ex=self.ttl)
 
-    async def write_operations(self, maintenance: list, work_orders: list) -> None:
-        """Maintenances et ordres de travail du cycle, déjà rattachés au parc."""
+    async def write_operations(self, maintenance: list, work_orders: list,
+                               site_contacts: list | None = None) -> None:
+        """Maintenances, ordres de travail et contacts des sites du cycle,
+        déjà rattachés au parc."""
         pipe = self.redis.pipeline()
         pipe.set(KEY_MAINTENANCE, json.dumps(maintenance, ensure_ascii=False), ex=self.ttl)
         pipe.set(KEY_WORK_ORDERS, json.dumps(work_orders, ensure_ascii=False), ex=self.ttl)
+        pipe.set(
+            KEY_SITE_CONTACTS, json.dumps(site_contacts or [], ensure_ascii=False), ex=self.ttl
+        )
         await pipe.execute()
 
     async def append_trend(self, point: dict) -> None:
@@ -174,10 +180,7 @@ class SnapshotStore:
         if valid_timestamp:
             try:
                 valid_timestamp = (
-                    datetime.fromisoformat(
-                        collected_at.replace("Z", "+00:00")
-                    ).tzinfo
-                    is not None
+                    datetime.fromisoformat(collected_at.replace("Z", "+00:00")).tzinfo is not None
                 )
             except ValueError:
                 valid_timestamp = False
@@ -187,9 +190,7 @@ class SnapshotStore:
             or not all(isinstance(record, dict) for record in value["records"])
             or not valid_timestamp
         ):
-            logger.error(
-                "Instantané source invalide pour %s/%s", tool, collection
-            )
+            logger.error("Instantané source invalide pour %s/%s", tool, collection)
             return None
         return value
 
@@ -234,7 +235,7 @@ class SnapshotStore:
         pipe.delete(KEY_ALERT_SEEN)
         if current:
             pipe.sadd(KEY_ALERT_SEEN, *current)
-        pipe.set(KEY_ALERT_SEEN_SINCE, datetime.now(timezone.utc).isoformat(), nx=True)
+        pipe.set(KEY_ALERT_SEEN_SINCE, datetime.now(UTC).isoformat(), nx=True)
         await pipe.execute()
 
         if not initialised:
@@ -308,7 +309,7 @@ def build_meta(
     absence.
     """
     return {
-        "collected_at": started_at.astimezone(timezone.utc).isoformat(),
+        "collected_at": started_at.astimezone(UTC).isoformat(),
         "duration_s": round(duration_s, 3),
         "nodes": nodes,
         "alerts": alerts,

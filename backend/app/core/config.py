@@ -19,7 +19,8 @@ base ne contient plus ni métriques ni faits. Voir ARCHITECTURE.md.
 """
 import os
 
-from integrations.models import METRIC_TYPES
+# Réexporté : routes et services l'importent depuis la configuration.
+from integrations.models import METRIC_TYPES  # noqa: F401
 
 
 def _bool(name: str, default: bool = False) -> bool:

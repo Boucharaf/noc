@@ -66,7 +66,7 @@ def merge_spellings(nodes: list) -> list[dict]:
             groups[known[0]].extend(groups.pop((key, "")))
 
     merged = []
-    for (_key, _province), members in groups.items():
+    for members in groups.values():
         counts = Counter(node.site.strip() for node in members)
         kept = min(counts, key=lambda n: (-_accents(n), -counts[n], n.isupper(), n))
         for node in members:

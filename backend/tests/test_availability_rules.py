@@ -1,12 +1,13 @@
 """Règles de disponibilité de l'agence (feuille « KPI NOC référence ») :
 KPI-01 répond ÷ mesuré, horizon des sources figées, pondération, cœur/accès."""
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from collector import config as collector_config
 from collector import cycle, downtime, rollup
 from collector.history import daily_rows
+from integrations.netxms import node_state
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -15,9 +16,8 @@ from app.core.config import _threshold
 from app.models import HistDowntime, HistSourceObject, HistSourceSync, HistState, KpiDaily
 from app.services import availability_service as av
 from app.services import kpi_service, live_service
-from integrations.netxms import node_state
 
-T0 = datetime(2026, 11, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 1, tzinfo=UTC)
 H = timedelta(hours=1)
 M = timedelta(minutes=1)
 
@@ -229,9 +229,21 @@ def test_health_uses_period_availability_and_says_so(db):
     kpi_service._health_cache.clear()
     assert kpi_service._health_availability(db, ("vide",), None) == (None, "fleet")
     now = av._now()
-    db.add(HistState(id=1, subject_kind="node", subject_id="n", node_id="n", name="n", tools="zabbix",
-                     state="degraded", measured_state="degraded", started_at=now - 3 * H,
-                     ended_at=now - H, last_seen_at=now - H))
+    db.add(
+        HistState(
+            id=1,
+            subject_kind="node",
+            subject_id="n",
+            node_id="n",
+            name="n",
+            tools="zabbix",
+            state="degraded",
+            measured_state="degraded",
+            started_at=now - 3 * H,
+            ended_at=now - H,
+            last_seen_at=now - H,
+        )
+    )
     db.commit()
     assert kpi_service._health_availability(db, ("plein",), None) == (100.0, "period")
 

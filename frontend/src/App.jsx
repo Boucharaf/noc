@@ -10,6 +10,7 @@ import ResetPinPage from "./pages/ResetPinPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import { LoadingState } from "./components/ui/States";
 import { PERMISSIONS, hasPermission, homeRoute } from "./lib/permissions";
+import AcronymHint from "./components/ui/AcronymHint";
 import { useAuthStore } from "./store/auth";
 import {
   usePeriodAutoSync,
@@ -107,6 +108,8 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      {/* Explication des sigles au survol, sur tous les écrans. */}
+      <AcronymHint />
       <Suspense
         fallback={
           <div className="h-full flex items-center justify-center">

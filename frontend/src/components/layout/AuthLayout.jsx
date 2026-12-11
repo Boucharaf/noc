@@ -31,8 +31,9 @@ export default function AuthLayout({ children }) {
         style={{
           position: "absolute",
           inset: 0,
-          background:
-            "linear-gradient(to bottom, rgba(20, 60, 120, 0.38) 0%, rgba(10, 35, 90, 0.72) 100%)",
+          // Voile marine ANPTIC uni : la carte du pays reste lisible derrière,
+          // sans dégradé décoratif.
+          background: "rgba(32, 32, 96, 0.62)",
           zIndex: 1,
         }}
       />
@@ -52,11 +53,10 @@ export default function AuthLayout({ children }) {
         </div>
         <div
           style={{
-            background: "rgba(245, 247, 249, 0.97)",
-            borderRadius: 12,
-            boxShadow: "0 8px 40px rgba(10, 35, 90, 0.28), 0 2px 8px rgba(0,0,0,0.12)",
+            background: "#ffffff",
+            borderRadius: 8,
             overflow: "hidden",
-            border: "1px solid rgba(34, 101, 172, 0.15)",
+            border: "1px solid rgba(32, 32, 96, 0.18)",
           }}
         >
           {children}

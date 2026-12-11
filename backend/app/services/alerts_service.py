@@ -16,12 +16,13 @@ indicateurs, parce qu'une coupure voulue n'est pas une panne.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import quote, urlencode
+
+from integrations.config import web_url
 
 from app.core.config import ALERT_OBSOLETE_DAYS, SEVERITIES
 from app.services import geo_service, live_service, node_service
-from integrations.config import web_url
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def _age_minutes(since: str | None, now: datetime) -> float | None:
     except ValueError:
         return None
     if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
+        at = at.replace(tzinfo=UTC)
     return max(0.0, round((now - at).total_seconds() / 60.0, 1))
 
 
@@ -126,7 +127,7 @@ async def list_alerts(
     Rend aussi l'âge de l'instantané : l'interface doit pouvoir signaler des
     données vieillissantes plutôt que de les présenter comme fraîches.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     live = await live_service.get_all_alerts()
     nodes = {node["id"]: node for node in await live_service.get_nodes()}

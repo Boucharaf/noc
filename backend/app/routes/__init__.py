@@ -33,7 +33,8 @@ from app.routes.history import router as history_router
 from app.routes.live import router as live_router
 from app.routes.notifications import router as notifications_router
 from app.routes.operations import router as operations_router
-from app.routes.report import internal_router, router as report_router
+from app.routes.report import internal_router
+from app.routes.report import router as report_router
 from app.routes.territory import router as territory_router
 from app.routes.users import router as users_router
 from app.routes.ws import router as ws_router

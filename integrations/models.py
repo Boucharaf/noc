@@ -14,7 +14,7 @@ immuable garantit qu'une étape ne peut pas en corriger discrètement une autre
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -61,7 +61,7 @@ METRIC_TYPES: tuple[str, ...] = (
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,7 +174,7 @@ class NetworkInterface:
     main: bool = False
 
     @classmethod
-    def from_record(cls, record: dict[str, Any]) -> "NetworkInterface":
+    def from_record(cls, record: dict[str, Any]) -> NetworkInterface:
         raw_available = record.get("available")
         try:
             available = int(raw_available) if raw_available is not None else None
@@ -239,6 +239,8 @@ class ToolSnapshot:
     # alors la dernière collecte réussie.
     maintenance: tuple | None = None
     work_orders: tuple | None = None
+    # Contacts d'intervention des lieux (fiche site) ; même règle que ci-dessus.
+    site_contacts: tuple | None = None
     # Dernière donnée d'une source arrêtée ; None pour une source vivante.
     data_until: datetime | None = None
 
@@ -253,8 +255,8 @@ def to_jsonable(value: Any) -> Any:
     """
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc).isoformat()
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone(UTC).isoformat()
     if isinstance(value, (list, tuple)):
         return [to_jsonable(item) for item in value]
     if isinstance(value, dict):

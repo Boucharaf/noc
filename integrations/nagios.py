@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import UTC
 from urllib.parse import urlsplit
 
 from .base import SourceClient, ToolUnavailable
@@ -315,7 +316,7 @@ class NagiosClient(SourceClient):
           statusjson  archivejson.cgi?query=statechangelist, un appel par hôte ;
           livestatus  table `log`, une seule requête.
         """
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         stamp = int(since.timestamp())
         changes: dict[str, list] = {}
@@ -330,7 +331,7 @@ class NagiosClient(SourceClient):
                     changes.setdefault(host, []).append((epoch_to_dt(at), int(state) == 1))
         elif self.mode == "statusjson":
             hosts = await self._cgi("statusjson.cgi", "hostlist")
-            now = int(datetime.now(timezone.utc).timestamp())
+            now = int(datetime.now(UTC).timestamp())
             gate = asyncio.Semaphore(4)
 
             async def one(host: str):

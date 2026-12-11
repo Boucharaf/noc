@@ -111,9 +111,9 @@ export default function MapClusters({ points, renderPoint, colorOf, rankOf, noun
             <br />
             Le plus touché : {worst.name}
             <br />
-            {hasNodes && <>{num(total("nodes"))} équip. · </>}
+            {hasNodes && <>{num(total("nodes"))} équip., </>}
             {num(total("alerts"))} alerte{pluralS(total("alerts"))}
-            {hasNodes && <> · {num(total("incidents"))} incident{pluralS(total("incidents"))}</>}
+            {hasNodes && <>, {num(total("incidents"))} incident{pluralS(total("incidents"))}</>}
             <br />
             <span style={{ opacity: 0.75 }}>clic pour zoomer</span>
           </div>

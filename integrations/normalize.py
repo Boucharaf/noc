@@ -13,7 +13,7 @@ sans justification devient indiscutable pour la personne qui la relira.
 from __future__ import annotations
 
 import unicodedata
-from datetime import datetime, timezone, tzinfo
+from datetime import UTC, datetime, tzinfo
 
 from .models import SEVERITIES
 
@@ -176,7 +176,7 @@ def epoch_to_dt(value) -> datetime | None:
     if value in (None, "", "0", 0):
         return None
     try:
-        return datetime.fromtimestamp(int(value), tz=timezone.utc)
+        return datetime.fromtimestamp(int(value), tz=UTC)
     except (TypeError, ValueError, OSError):
         return None
 
@@ -190,7 +190,7 @@ def iso_to_dt(value) -> datetime | None:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def sql_to_dt(value, tz: tzinfo | None = None) -> datetime | None:
@@ -209,7 +209,7 @@ def sql_to_dt(value, tz: tzinfo | None = None) -> datetime | None:
             naive = datetime.strptime(str(value).strip(), fmt)
         except ValueError:
             continue
-        return naive.replace(tzinfo=tz or timezone.utc).astimezone(timezone.utc)
+        return naive.replace(tzinfo=tz or UTC).astimezone(UTC)
     return None
 
 
@@ -263,7 +263,7 @@ def combine_series(series: list, metric_type: str, bucket_s: int) -> list:
         else:
             value = sum(values) / len(values)
         result.append(
-            MetricPoint(at=datetime.fromtimestamp(bucket, tz=timezone.utc), value=value)
+            MetricPoint(at=datetime.fromtimestamp(bucket, tz=UTC), value=value)
         )
     return result
 

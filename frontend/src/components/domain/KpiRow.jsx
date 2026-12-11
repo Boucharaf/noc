@@ -63,7 +63,13 @@ function healthHelp(health, o) {
   return parts.join(" ") || undefined;
 }
 
-export default function KpiRow() {
+/**
+ * `variant="strip"` : les six indicateurs en bande, sans cartes, sous le
+ * bulletin d'état de la Direction. Par défaut : la rangée de tuiles.
+ */
+export default function KpiRow({ variant } = {}) {
+  const strip = variant === "strip" || variant === "strip-compact";
+  const compact = variant === "strip-compact";
   const hours = useWindowStore((s) => s.hours);
   const days = windowDays(hours);
   const period = windowLabel(hours);
@@ -88,8 +94,8 @@ export default function KpiRow() {
   const canSla = usePermission(PERMISSIONS.VIEW_SLA);
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
-      <Stat query={overview}
+    <div className={strip ? "kpi-strip" : "grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3"}>
+      <Stat plain={strip} compact={compact} query={overview}
         emphasis
         label="Santé réseau"
         value={health?.score == null ? "Non évaluable" : `${health.score}`}
@@ -107,7 +113,7 @@ export default function KpiRow() {
         help={healthHelp(health, o)}
         footer="instantané · calcul NOC"
       />
-      <Stat query={history}
+      <Stat plain={strip} compact={compact} query={history}
         label="Disponibilité"
         value={availability == null ? "Non évaluable" : pct(availability, 2)}
         color={availabilityColor(availability)}
@@ -123,7 +129,7 @@ export default function KpiRow() {
         footer={availability == null ? `${period} · journal historique` : periodBasis(history.data.basis)}
         sources="fleet"
       />
-      <Stat query={overview}
+      <Stat plain={strip} compact={compact} query={overview}
         label="Équipements hors service"
         // Sans équipement supervisé, « 0 hors service » serait une affirmation
         // que rien ne mesure.
@@ -142,16 +148,16 @@ export default function KpiRow() {
         footer="instantané · outils de supervision"
         to={canNodes ? "/equipements?state=down" : undefined}
       />
-      <Stat query={overview}
+      <Stat plain={strip} compact={compact} query={overview}
         label="Incidents ouverts"
         value={o && o.incidents_total == null ? "Indisponible" : num(o?.incidents_total)}
         color={o?.incidents_critical ? "var(--sev-critical)" : undefined}
-        hint={o?.incidents_total != null && `${num(o.incidents_critical)} critique${pluralS(o.incidents_critical)} · ${num(o.incidents_unassigned)} non affecté${pluralS(o.incidents_unassigned)}`}
+        hint={o?.incidents_total != null && `${num(o.incidents_critical)} critique${pluralS(o.incidents_critical)}, ${num(o.incidents_unassigned)} non affecté${pluralS(o.incidents_unassigned)}`}
         footer="instantané · iTop"
         sources="incidents"
         to={canIncidents ? "/incidents" : undefined}
       />
-      <Stat query={overview}
+      <Stat plain={strip} compact={compact} query={overview}
         label="Alertes critiques non acquittées"
         value={o && critical == null ? "Indisponible" : num(critical)}
         color={critical == null ? undefined : critical ? "var(--sev-critical)" : "var(--state-up)"}
@@ -160,7 +166,7 @@ export default function KpiRow() {
         sources="alerts"
         to={canAlerts ? "/alertes?severity=critical" : undefined}
       />
-      <Stat query={sla}
+      <Stat plain={strip} compact={compact} query={sla}
         label="SLA respecté"
         value={
           sla.isError

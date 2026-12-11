@@ -107,7 +107,7 @@ async def alerts_stream(websocket: WebSocket):
                 await asyncio.wait_for(
                     websocket.receive_text(), timeout=HEARTBEAT_INTERVAL_S
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await websocket.send_text('{"type":"ping"}')
     except WebSocketDisconnect:
         pass

@@ -10,10 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "backend"))
 
+from fastapi.routing import APIRoute  # noqa: E402
+
+from app.dependencies.auth import require_internal_key  # noqa: E402
 from app.routes import report as report_routes  # noqa: E402
 from app.services import kpi_service, live_service  # noqa: E402
-from app.dependencies.auth import require_internal_key  # noqa: E402
-from fastapi.routing import APIRoute  # noqa: E402
 
 
 def test_monthly_trend_has_exclusive_next_month_bound(monkeypatch):
@@ -57,7 +58,9 @@ def test_internal_monthly_report_route_requires_internal_api_key():
         and route.path == "/api/internal/reports/monthly"
     )
 
-    assert any(dependency.call is require_internal_key for dependency in route.dependant.dependencies)
+    assert any(
+        dependency.call is require_internal_key for dependency in route.dependant.dependencies
+    )
 
 
 def test_internal_api_key_rejects_missing_or_invalid_credentials(monkeypatch):
@@ -79,17 +82,13 @@ def test_internal_api_key_rejects_missing_or_invalid_credentials(monkeypatch):
 
     with pytest.raises(HTTPException) as invalid:
         auth.require_internal_key(
-            HTTPAuthorizationCredentials(
-                scheme="Bearer", credentials="incorrect-key"
-            )
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials="incorrect-key")
         )
     assert invalid.value.status_code == 401
 
     assert (
         auth.require_internal_key(
-            HTTPAuthorizationCredentials(
-                scheme="Bearer", credentials="test-internal-key"
-            )
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials="test-internal-key")
         )
         is None
     )

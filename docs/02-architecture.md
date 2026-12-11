@@ -91,7 +91,7 @@ outil source ne saurait nous redonner.**
 
 | Famille | Exemples | Propriétaire | Où elle vit dans le NOC |
 |---|---|---|---|
-| **État instantané** | équipements, leur état, alertes actives, tickets iTop ouverts, maintenances et ordres de travail, dernières mesures, santé des outils | l'outil source | **Redis**, réécrit en entier à chaque cycle, expire au bout de 3 cycles |
+| **État instantané** | équipements, leur état, alertes actives, tickets iTop ouverts, maintenances et ordres de travail, contacts de site, dernières mesures, santé des outils | l'outil source | **Redis**, réécrit en entier à chaque cycle, expire au bout de 3 cycles |
 | **Historique** | courbes de mesures, tickets iTop clos, engagements contractuels (SLT) | l'outil source | **nulle part** : demandé à l'outil au moment où on l'affiche, puis mis en cache |
 | **Agrégats** | bilan journalier par site (disponibilité, pannes, alertes) | le NOC, calculé sur ce qu'il a observé | **PostgreSQL** (`kpi_daily`) |
 | **Journal historique** | périodes d'état de chaque équipement et de chaque lien surveillé, ouverture et fermeture de chaque alerte — **pas les mesures** | le NOC, d'après ce qu'il a observé | **PostgreSQL** (`hist_state`, `hist_alert`, `hist_alert_event`) |
@@ -285,6 +285,7 @@ endroit** : `collector/state.py`, que les deux services importent.
 | `noc:live:meta` | horodatage et statistiques du dernier cycle, rapport de fusion, alertes orphelines | 3 × `COLLECT_INTERVAL_S` |
 | `noc:live:latest` | dernières mesures par équipement | 3 × `COLLECT_INTERVAL_S` |
 | `noc:live:maintenance`, `noc:live:work_orders` | maintenances planifiées, ordres de travail iTop | 3 × `COLLECT_INTERVAL_S` |
+| `noc:live:site_contacts` | contacts d'intervention iTop (personnes par lieu) | 3 × `COLLECT_INTERVAL_S` |
 | `noc:live:trend` | historique court : un point par cycle (disponibilité, pannes, alertes) | 24 h glissantes |
 | `noc:live:alerts:seen` | clés des alertes du cycle précédent (détection des nouveautés) | sans expiration |
 | `noc:live:alerts:seen_since` | marqueur « le NOC a déjà tourné » : seul un vrai premier démarrage ne notifie rien | sans expiration |

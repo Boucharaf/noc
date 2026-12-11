@@ -21,10 +21,9 @@ os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 os.environ.setdefault("WATCHER_ENABLED", "false")
 os.environ.setdefault("REPORT_OUTPUT_DIR", "/tmp/noc-reports")
 
+from backend.tests.database_safety import validate_test_database_url  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
-
-from backend.tests.database_safety import validate_test_database_url  # noqa: E402
 
 NOW = datetime.now(UTC)
 failures = []
