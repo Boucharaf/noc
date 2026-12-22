@@ -44,8 +44,8 @@ formule de la métrique.
 | **02 — Parc en service** | `100 × équipements up ÷ (up + degraded + down)`. Ici, seul l'état `up` est « en service » ; `degraded` est supervisé, mais pas nominal. | États courants des outils, instantané. | Disponible si au moins un équipement est supervisé. |
 | **03 — Équipements hors service** | Nombre d'équipements dont l'état courant est `down`, sur le nombre supervisé fourni comme base. | Supervision, instantané. | Disponible si le parc supervisé existe. |
 | **04 — MTTD** | La définition métier est la moyenne de `heure de détection − début réel de panne`. | Il faudrait une heure de panne indépendante de sa détection (journal d'équipement horodaté ou sonde dédiée). | **Non calculé** : les outils ne fournissent pas actuellement le début réel requis. |
-| **05 — MTTA** | Moyenne de `premier acquittement daté − ouverture` pour les alertes techniques acquittées dans la période, alertes closes ou encore ouvertes. Un acquittement sans date est exclu. | Journal des alertes ; période choisie. Si le journal n'a aucun acquittement daté, repli sur les seules alertes actives acquittées et datées ; la réponse précise sa base (`journal` ou `active`). Le TTO iTop peut être fourni séparément, sans remplacer le MTTA des alertes. | Disponible si au moins une alerte acquittée et datée existe. |
-| **06 — MTTR** | Moyenne de `date de résolution − date d'ouverture` parmi les tickets iTop de la période dont le TTR est calculable ; retournée en heures. | Historique iTop à la demande. | Disponible si des incidents résolus et datés existent. |
+| **05 — MTTA** | Moyenne de `premier acquittement daté − ouverture` pour les alertes techniques dont l'acquittement tombe dans la période, alertes closes ou encore ouvertes. Un acquittement sans date est exclu. La période est arrondie au nombre de jours le plus proche (1 jour minimum). | Journal des alertes ; période choisie. Si le journal n'a aucun acquittement daté, repli sur les seules alertes actives acquittées et datées ; la réponse précise sa base (`journal` ou `active`). Le TTO iTop peut être fourni séparément, sans remplacer le MTTA des alertes. | Disponible si au moins une alerte acquittée et datée existe. |
+| **06 — MTTR** | Moyenne du TTR des tickets iTop ouverts dans la période et résolus ; retournée en heures. TTR = `date de résolution − date d'ouverture`, ou, si iTop publie ses compteurs SLA pour le ticket, le temps compté par iTop (hors attente et hors heures de couverture). | Historique iTop à la demande. | Disponible si des incidents résolus et datés existent. |
 | **07 — MTBF** | `secondes répondantes ÷ nombre d'épisodes de panne ÷ 3 600`. | Journal d'états, période sélectionnée. | Disponible si au moins un épisode de panne est compté. |
 | **08 — Respect des SLA** | `100 × (tickets évalués − tickets dépassés) ÷ tickets évalués`. Sont évalués les tickets tenus et ceux qui ont dépassé ; un ticket encore dans son délai n'est pas encore évalué. | Tickets iTop et objectifs de SLA, période sélectionnée. | Disponible si au moins un ticket est évalué. |
 | **09 — Incidents par priorité** | Compte des tickets ouverts iTop, répartis par gravité/priorité. C'est le stock courant, pas le total historique des tickets créés. | iTop, lecture courante. | Disponible après une collecte iTop. |
@@ -60,15 +60,15 @@ formule de la métrique.
 | **18 — Sources actives** | Nombre de sources en état opérationnel sur le nombre de sources configurées (`opérationnelles / configurées`). | Statut des connecteurs, instantané de statut. | Non évaluable si aucune source n'est configurée. |
 | **19 — Latence p95** | Percentile 95 des dernières valeurs de latence, une valeur par équipement mesuré. Les équipements sans valeur ne sont pas ajoutés comme des zéros. | Zabbix/Centreon, instantané ; le KPI est un p95 de parc. | Non évaluable sans mesure. |
 | **20 — Perte de paquets** | Moyenne arithmétique des dernières valeurs de perte publiées par équipement. Les outils calculent la perte à partir des paquets perdus et envoyés ; le NOC moyenne les pourcentages reçus. | Zabbix/Centreon, instantané. | Non évaluable sans mesure. |
-| **21 — Gigue** | Pour un équipement, `|latence courante − latence précédente|`, calculé sur deux mesures successives ; moyenne des différences de chaque équipement, puis moyenne des équipements contributeurs. Une seule mesure ne produit pas une gigue nulle. | Historique de latence Zabbix/Centreon, période choisie ; au plus 50 équipements échantillonnés de façon stable. | Non évaluable sans historique avec au moins deux points. |
-| **22 — Utilisation de bande passante (p95)** | Pour chaque équipement mesuré : `100 × max(p95 débit entrant, p95 débit sortant) × 1 000 000 ÷ capacité totale des interfaces`. Le KPI renvoie le maximum d'utilisation parmi les équipements mesurés et ayant une capacité connue, et le nombre d'équipements au-delà de 70 %. Le débit et la capacité doivent appartenir au même équipement. | Séries Zabbix/Centreon (au plus 50 équipements échantillonnés) et capacité d'interfaces NetXMS. | Non évaluable si aucun équipement n'a à la fois débit et capacité. |
+| **21 — Gigue** | Pour un équipement, `|latence courante − latence précédente|`, calculé sur deux mesures successives ; moyenne des différences de chaque équipement, puis moyenne des équipements contributeurs. Une seule mesure ne produit pas une gigue nulle. | Historique de latence Zabbix/Centreon ; période arrondie à la fenêtre prédéfinie supérieure (1 h, 6 h, 24 h, 3 j, 7 j, 30 j, 90 j, 1 an) ; au plus 12 équipements échantillonnés de façon stable. | Non évaluable sans historique avec au moins deux points. |
+| **22 — Utilisation de bande passante (p95)** | Pour chaque équipement mesuré : `100 × max(p95 débit entrant, p95 débit sortant) × 1 000 000 ÷ capacité totale des interfaces`. Le KPI renvoie le maximum d'utilisation parmi les équipements mesurés et ayant une capacité connue, et le nombre d'équipements au-delà de 70 %. Le débit et la capacité doivent appartenir au même équipement. | Séries Zabbix/Centreon (au plus 12 équipements échantillonnés, tirage distinct pour chaque sens ; période arrondie comme pour KPI-21) et capacité d'interfaces publiée par les outils (NetXMS). | Non évaluable si aucun équipement n'a à la fois débit et capacité. |
 | **23 — Erreurs d'interface** | La formule visée est `100 × erreurs ÷ paquets transmis`. | Il faut les compteurs d'erreurs **et** de paquets par interface (par ex. compteurs SNMP). | **Non calculé** : le NOC n'a pas le dénominateur de paquets transmis. |
 | **24 — Ressources** | Pour chaque mesure (CPU, mémoire, disque), calcule moyenne et p95 des dernières valeurs, une valeur par équipement mesuré. La valeur principale renvoyée par le KPI est le p95 CPU ; les trois mesures sont dans le détail. | Zabbix/Centreon, instantané. | Non évaluable si aucune des trois mesures n'existe. |
 | **25 — Énergie / environnement des shelters** | L'indicateur attendu regroupe tension, autonomie de batterie et température ; ce n'est pas une formule composite implémentée. | Il faudrait brancher et rattacher au site des capteurs d'énergie/température. | **Non calculé** : aucune source de ces mesures n'est branchée. |
 | **26 — Score Santé réseau** | Score composite sur 100 : disponibilité × 40 %, incidents × 20 %, alertes × 20 %, couverture × 20 %. Disponibilité = KPI-01 sur `HEALTH_AVAILABILITY_DAYS` jours (1 par défaut). Incidents = `max(0, 100 − 10 × incidents critiques ouverts)`, écartée si les données iTop ne sont pas à jour ; alertes = `max(0, 100 − 10 × alertes critiques non acquittées)`, sans les alertes « à revoir » (actives et non acquittées depuis plus de `ALERT_OBSOLETE_DAYS` jours, 30 par défaut) ; couverture = `100 × supervisés ÷ équipements hors maintenance`. Pondérations à valider (AM-03). | Calcul NOC, instantané ; composante disponibilité issue du journal (repli sur l'instantané si journal vide). | Non évaluable si la disponibilité manque. Une composante manquante est écartée et les autres poids renormalisés ; les composantes indisponibles sont indiquées. |
 | **27 — Équipements non supervisés** | Nombre d'équipements `unknown` ou `silent`, également publié en part de tout le parc : `100 × non supervisés ÷ total`. | Instantané de supervision. | Le compte peut être zéro ; le ratio est non évaluable si le parc est vide. |
 | **28 — Incidents critiques sans agent** | Nombre de tickets iTop critiques ouverts sans agent assigné. | iTop, stock courant. | Disponible après collecte iTop. |
-| **29 — Nombre de pannes** | Nombre d'épisodes `down` dont le début tombe dans la période. Des périodes `down` séparées par une reprise répondante de moins de 15 minutes (ou uniquement par du temps inconnu, non observé ou en maintenance) restent un même épisode. | Journal d'états et, si disponible, journal de panne de la source maître. | Non évaluable sans observation historique sur la période. |
+| **29 — Nombre de pannes** | Nombre d'épisodes `down` dont le début tombe dans la période. Des périodes `down` séparées par une reprise répondante de 15 minutes ou moins (`FAILURE_MERGE_S`) (ou uniquement par du temps inconnu, non observé ou en maintenance) restent un même épisode. | Journal d'états et, si disponible, journal de panne de la source maître. | Non évaluable sans observation historique sur la période. |
 
 ### Précisions sur quelques calculs
 
@@ -96,7 +96,7 @@ même source de calcul.
 des épisodes `down` **clos** ; un épisode encore ouvert n'entre pas dans cette
 moyenne. Le MTBF technique divise le temps répondant par le nombre d'épisodes
 commencés dans la période. Ces métriques d'équipement ne doivent pas être
-confondues avec le MTTR des tickets iTop (résolution − ouverture), ni avec le
+confondues avec le MTTR des tickets iTop (KPI-06), ni avec le
 MTTR des alertes (durée ouverture − clôture).
 
 **Séries et moyennes de parc.** Les tuiles d'instantané prennent la dernière
@@ -105,7 +105,8 @@ retient le premier selon son ordre de préférence, pour éviter de compter deux
 fois le même équipement. Une moyenne porte uniquement sur les équipements qui
 ont une valeur et affiche son nombre de contributeurs. Les graphiques
 historiques sont différents : ils interrogent les sources à la demande,
-échantillonnent au plus 50 équipements de façon stable, calculent la moyenne
+échantillonnent de façon stable 12 équipements par défaut (15 sur l'écran
+Performance, 50 au maximum par requête ; 12 pour les KPI 21 et 22), calculent la moyenne
 par équipement et par minute, puis la moyenne entre équipements. Ils ne
 représentent donc pas nécessairement tout le parc.
 
@@ -118,13 +119,64 @@ Si NetXMS ne répond pas ou si l'équipement n'est pas supervisé, son inventair
 d'interfaces est déclaratif : il est exclu des ratios et compté comme non
 mesuré.
 
-**SLA iTop.** TTO = affectation − ouverture ; TTR = résolution − ouverture.
+**SLA iTop.** TTO = affectation − ouverture ; TTR = résolution − ouverture
+(temps calendaire). Lorsque iTop publie les compteurs SLA d'un ticket, son
+verdict et son temps compté (hors attente, hors heures de couverture)
+remplacent ce calcul ; le temps calendaire reste publié à côté.
 Les moyennes ne comprennent que les tickets ayant les dates nécessaires et le
 backend publie aussi les médianes et le nombre de tickets contributeurs. Les
 objectifs NOC varient selon la gravité ; lorsqu'un contrat SLT iTop est
 disponible, il est utilisé comme source de SLA. Un ticket ouvert dont le délai
 est dépassé compte comme dépassé ; un ticket ouvert encore dans le délai reste
 en cours et n'entre pas dans le taux de respect.
+
+## Fenêtres de temps des calculs
+
+Chaque valeur suit l'une des quatre règles de temps ci-dessous. Les durées
+citées sont les valeurs par défaut ; elles se règlent par variables
+d'environnement.
+
+| Règle | Fenêtre appliquée | KPI et chiffres concernés |
+|---|---|---|
+| **Instantané** | État publié au dernier cycle de collecte (`COLLECT_INTERVAL_S`, 300 s par défaut). Une mesure n'est retenue que si elle date de 2 intervalles de mesure au plus (période de contrôle de l'outil, sinon `DEFAULT_CHECK_INTERVAL_S` = 300 s, jamais moins que `COLLECT_INTERVAL_S`) ; au-delà, l'équipement devient `silent`. | KPI 02, 03, 09, 10, 15, 16, 17, 18, 19, 20, 24, 27, 28 ; tuiles d'instantané. |
+| **Période de la barre** | De `maintenant − durée choisie` à maintenant. | KPI 01, 07, 29 : périodes du journal découpées aux bornes ; un épisode de panne compte s'il commence dans la période. KPI 11, 12, 13 : alertes dont l'**ouverture** tombe dans la période. KPI 06, 08 : tickets iTop **ouverts** dans la période. KPI 05 : acquittements datés dans la période, arrondie au nombre de jours le plus proche (1 jour minimum). KPI 21, 22 : fenêtre prédéfinie supérieure (1 h, 6 h, 24 h, 3 j, 7 j, 30 j, 90 j, 1 an). |
+| **Fenêtre fixe** | Indépendante de la période choisie. | KPI 14 : 1 heure glissante (la même heure sert à exclure les équipements instables du KPI 13). KPI 26 : disponibilité sur `HEALTH_AVAILABILITY_DAYS` jours (1 par défaut). Alertes « à revoir » : plus de `ALERT_OBSOLETE_DAYS` jours (30). « Nouveaux » : 1 h. « Plus de 24 h » : 24 h. Maintenances terminées et interventions clôturées : 30 jours. |
+| **Mois calendaire** | Du premier au dernier jour du mois du rapport. | Disponibilité mensuelle, alertes corrigées, alertes antérieures non corrigées, moyenne des alertes actives. |
+
+### Source arrêtée (données figées)
+
+Une source peut continuer à répondre alors que ses données sont figées : base
+restaurée, export, conteneur NetXMS dont la base n'est plus alimentée. Les
+données d'une telle source ne doivent pas être lues comme un état actuel.
+
+**Détection.** À chaque cycle, le collecteur demande à la source la date de sa
+dernière donnée (`data_horizon`). Pour NetXMS lu en base, c'est le dernier
+changement d'alarme. Si cette date est plus ancienne que
+`SOURCE_FROZEN_HOURS` (24 h par défaut ; 0 désactive la détection), la source
+est déclarée **arrêtée**. Une source interrogée par API répond à l'instant
+présent et n'est pas concernée. Une date illisible ne fige rien.
+
+**Effets sur les calculs, dès la détection :**
+
+| Élément | Traitement |
+|---|---|
+| États des équipements | L'état de la source arrêtée n'est plus un état actuel. Si un autre outil à jour observe l'équipement, son état est retenu ; sinon l'équipement devient `silent` (non supervisé) : il sort des dénominateurs des KPI 01, 02 et 03, il est compté par le KPI 27 et il fait baisser la composante couverture du KPI 26. |
+| Mesures | Les dernières valeurs de la source sont ignorées : elles n'alimentent plus les tuiles ni les KPI 19, 20 et 24. |
+| Alertes | Conservées à l'écran comme « non confirmées », hors de tous les compteurs ; elles n'entrent pas dans le journal comme nouvelles alertes (KPI 11, 12, 13, 26). |
+| Journal d'états | L'équipement y est enregistré `silent`, qui ne compte ni comme disponible ni comme en panne. Les liens et interfaces de la source arrêtée ne sont plus enregistrés. |
+| Journal de pannes de la source maître | Il ne corrige les périodes du NOC que jusqu'à son horizon (dernière panne ou dernière alarme connue). Après cet horizon, ou pour une période qui commence après lui, seules les observations du NOC comptent. Sans synchronisation réussie depuis 6 h, le NOC revient entièrement à ses propres observations. |
+| Capacité des interfaces | Information d'inventaire, non de mesure : elle reste utilisée par le KPI 22 et la capacité utilisée. |
+
+**Précautions.**
+
+- Avant le seuil de `SOURCE_FROZEN_HOURS`, la source est considérée comme
+  vivante. Ses états restent retenus, sauf si elle publie une date de mesure
+  de plus de 2 intervalles (l'équipement devient alors `silent`). Réduire ce
+  seuil raccourcit cette période.
+- Les observations enregistrées avant la détection restent dans le journal.
+  La commande `python -m collector.history purge-frozen` les compte ; avec
+  `--apply`, elle les déplace dans la table `hist_state_frozen`. Recalculer
+  ensuite les bilans journaliers (`rebuild-daily`).
 
 ## Autres chiffres visibles dans les écrans
 
@@ -218,5 +270,8 @@ sont additionnés, disque, pertes et température prennent la valeur maximale.
 - Séries et agrégations réseau : `backend/app/services/metrics_service.py`.
 - Définitions partagées des ratios et des états : `integrations/formulas.py`.
 - Agrégats journaliers : `collector/rollup.py` et `collector/history.py`.
+- Détection des sources arrêtées et fusion des états : `collector/cycle.py`
+  (`_frozen_since`), `collector/merge.py` ; journal de pannes des sources
+  maîtres : `collector/downtime.py`.
 - Définitions affichées dans les aides « ? » des écrans :
   `frontend/src/lib/glossary.js` (doivent rester conformes à ce document).

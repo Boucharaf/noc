@@ -196,7 +196,7 @@ rien n'est estimé.
 |---|---|
 | Tuiles (parc en service, latence p95, pertes, débit entrant / sortant, utilisation, CPU, mémoire, disque) | ① — dernières valeurs ; un clic ouvre l'écran sur la mesure (`?mesure=`) |
 | Liens et interfaces, capacité installée **et** capacité utilisée, disponibilité calculée par l'agence | ① |
-| Courbe agrégée (multi-séries : entrant + sortant, latence + gigue ; période précédente), classement p95 | ③ — échantillon d'au plus 50 équipements |
+| Courbe agrégée (multi-séries : entrant + sortant, latence + gigue ; période précédente), classement p95 | ③ — échantillon stable de 15 équipements (50 au maximum par requête) |
 | Liens surveillés hors service, liens les plus chargés | ① |
 | Les moins disponibles sur la durée (équipements ou liens) | ④ |
 
@@ -365,7 +365,7 @@ affiche la valeur de la période mais « cible sur 30 j » au lieu d'un verdict.
 | **Gigue** (KPI-21) | écart absolu entre deux mesures de latence successives d'un équipement (RFC 3550), daté de la seconde ; une seule mesure ne donne aucune gigue, et non une gigue nulle (`metrics_service._jitter_points`) |
 | **Utilisation de la bande passante** (KPI-22) | débit du sens le plus chargé ÷ capacité installée du **même** équipement ; calculée seulement là où les deux sont connus (débit : Zabbix, Centreon ; capacité : NetXMS) |
 | **Capacité utilisée** | somme, sur ces mêmes équipements, du débit du sens le plus chargé ; affichée à côté de la capacité installée, jamais extrapolée au parc |
-| Courbe réseau | échantillon stable d'au plus 50 équipements, moyenné par minute et par équipement, puis entre équipements |
+| Courbe réseau | échantillon stable de 12 équipements par défaut (15 sur l'écran Performance, 50 au maximum par requête ; 12 pour les KPI 21 et 22), moyenné par minute et par équipement, puis entre équipements |
 | Classement | p95 sur la période pour une mesure où « plus haut est pire », moyenne pour la disponibilité ; chaque ligne est colorée aux seuils de **sa** classe de liaison |
 | **Liens surveillés actifs** | interfaces que NetXMS attend actives et qui le sont ÷ interfaces attendues actives |
 | Interfaces activées actives | interfaces activées par l'administrateur qui transmettent ÷ interfaces activées (ports libres compris) |

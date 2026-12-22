@@ -242,7 +242,9 @@ est signalée dans l'état de l'intégration, même si ses alarmes sont collect�
   iTop n'a pas d'IP commune avec l'hôte supervisé).
 - Les **SLA** se mesurent sur les incidents iTop : délai de prise en charge
   (assignation − ouverture) et de résolution (résolution − ouverture),
-  comparés aux objectifs par gravité. Les tickets résolus restent chez iTop
+  comparés aux objectifs par gravité. Lorsque iTop publie les compteurs SLA
+  d'un ticket, son verdict et son temps compté (hors attente, hors heures de
+  couverture) remplacent ce calcul en temps calendaire. Les tickets résolus restent chez iTop
   et y sont lus à la demande (`fetch_incident_history`, cache de 5 min). Un
   incident ouvert qui a déjà dépassé son objectif compte comme non tenu.
 - iTop enregistre ses dates dans le fuseau de sa configuration
@@ -285,8 +287,9 @@ situés.
   muet ou en panne n'est jamais assimilé à « disponible » ; dégradé, il répond
   et compte dans la disponibilité, pas dans le « parc en service ».
 - Une courbe réseau interroge un échantillon stable, sélectionné par hachage
-  de l'identifiant, de la métrique et de la période, plafonné à 50 équipements
-  par requête. La réponse et l'écran indiquent la taille du parc, la taille de
+  de l'identifiant, de la métrique et de la période : 12 équipements par
+  défaut, 15 sur l'écran Performance, 12 pour les KPI 21 et 22, et au plus
+  50 par requête. La réponse et l'écran indiquent la taille du parc, la taille de
   l'échantillon, les équipements contributeurs et les erreurs rencontrées :
   cette moyenne n'est pas présentée comme une mesure exhaustive.
 - Pour ne pas surpondérer une sonde qui publie plus souvent, chaque
